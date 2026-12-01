@@ -306,7 +306,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
           <div class="box warn" id="ns-box" hidden>
             <p class="t" id="ns-t"></p>
             <div class="inline">
-              <input class="field" id="ns-pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Senha da retaguarda" aria-label="Senha da retaguarda">
+              <input class="field" id="ns-pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Senha de quem libera" aria-label="Senha de quem libera">
               <button class="sm go" id="ns-ok" type="button">Liberar sem estoque</button>
             </div>
             <div class="btns"><button class="sm" id="ns-no" type="button">Não vender</button></div>
@@ -613,12 +613,12 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var LOGO = document.querySelector(".brand img").src;
   // Padrões de teste. Os logins e as vendedoras de verdade ficam no banco (pdv/cfg) e quem muda é o Claude, a pedido do Denis.
   var DEF_SELLERS = ["Shirley", "Ana Júlia", "Talita", "Geovana Regina", "Isabella", "Milena", "Emili", "Geovana Aguiar", "Rebeca", "Dayanne"];
-  var DEF_USERS = [{"id":"kamilla","nome":"Kamilla","papel":"caixa","h":"1v74v2g4zuy"},{"id":"dai","nome":"Dai","papel":"caixa","h":"8igercnot"},{"id":"luana","nome":"Luana","papel":"caixa","h":"wtb01b90y5"},{"id":"retaguarda","nome":"Retaguarda","papel":"denis","h":"2a03j0tk3ok"}];
+  var DEF_USERS = [{"id":"kamilla","nome":"Kamilla","papel":"caixa","h":"1v74v2g4zuy"},{"id":"dai","nome":"Dai","papel":"caixa","libera":true,"h":"8igercnot"},{"id":"luana","nome":"Luana","papel":"caixa","h":"wtb01b90y5"},{"id":"retaguarda","nome":"Retaguarda","papel":"denis","h":"2a03j0tk3ok"}];
   /* ---------- Bling ---------- */
   var LOJA = 14888864311, CANAL = 205959504, CONSUMIDOR = 17976017943, CATEG = 14726238448, SIT_OK = 9, SIT_CANC = 12;
   var VEND = {"Shirley":15596864536,"Kamilla":15596864537,"Ana Júlia":15596864538,"Talita":15596864539,"Rebeca":15596864540,"Geovana Regina":15596864541,"Isabella":15596864543,"Dayanne":15596864544,"Milena":15596864546,"Emili":15596918803,"Geovana Aguiar":15596923650};
-  var FORMA = {pix:9422011, debito:9380204, credito:9380205, dinheiro:9369882, link:9380135};
-  var PONTE_ENC = {"s":"ZlPsLTUYYZTIZSMt6/HONA==","iv":"RjkBRrRzJe40/gAG","ct":"p2YNJ/CHyYZp1aymxCpHi9p8QQZ3LyPOYwTpDDpw9PlEXaIpcIe8aTl+FcPCZyk689U0EoawYQIYNO5aIBWc3n3DpxOqr8/7Y3Ci7S7WOzFNyYu7CcKl73S0sBiJ2nY2UZtzXvQmv+Ys8Wn7Whtu4gufhxKbVCm9Mym2L7rlbhEg","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
+  var FORMA = {pix:9422011, debito:9380204, credito:9380205, dinheiro:9369882, link:9380135, vale:11806555};
+  var PONTE_ENC = {"s":"n7zey0gHKDiewL7KfsQSTg==","iv":"yJpK26noL5gPs6cX","ct":"fIJ55uAXDFWxexkGg//hAwQiE0oi4Arc1ZiQvS3EbhAzJUBThbMCfdeFJN/A3O0vI+BnuIjeQkmxY5W9kaAJjr8z7q5T+40NRQeTKKFzO7F0Pa2S9K7rlEu0e/sUc4K89foSZbKFifxMiHPCzL0RBQ2De5DddnHDb9uRfN0yH7Cs","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -738,6 +738,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function gavNow(){ if(!UI.gav){ var g=+lsGet("gav"); UI.gav = g===2 ? 2 : 1; } return UI.gav; }
   function openBy(g){ return allCx().filter(function(c){ return c.status==="aberto" && gavOf(c)===g; })[0] || null; }
   function lastClosed(g){ return allCx().filter(function(c){ return c.status==="fechado" && c.closed && gavOf(c)===g; }).sort(function(a,b){ return b.closed.at-a.closed.at; })[0] || null; }
+  function liberaBy(pw){ return users().filter(function(u){ return (isBack(u) || u.libera) && okPw(u, pw); })[0] || null; }
   function managerBy(pw){ return users().filter(function(u){ return isBack(u) && okPw(u, pw); })[0] || null; }
   function nextSaleN(){ var m=1000; allCx().forEach(function(c){ c.sales.forEach(function(s){ if(s.n>m) m=s.n; }); }); return m+1; }
   function nextCxN(){ var m=0; allCx().forEach(function(c){ if(c.n>m) m=c.n; }); return m+1; }
@@ -849,6 +850,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(s.canal==="whats"){ A.whats=r2(A.whats+g.got); A.nWhats++; } else A.loja=r2(A.loja+g.got);
       if(s.back.length) A.trocas++;
       s.out.forEach(function(l){ if(l.ns){ A.ns.push({l:l, s:s}); A.nsN+=l.ns; } });
+      ((s.bl && s.bl.ent) || []).forEach(function(e){ if(!e.lib){ A.ns.push({l:{label:e.label, sku:e.sku, ns:e.q, nsBy:"ninguém (sem estoque sem liberação)"}, s:s}); A.nsN+=e.q; } });
       if(s.t.disc){ A.discN++; A.discV=r2(A.discV+s.t.disc); }
       var e=S[s.seller] || (S[s.seller]={nome:s.seller, n:0, v:0, pecas:0, vale:0, tr:0});
       e.n++; e.v=r2(e.v+g.got); e.pecas+=pcs; e.vale=r2(e.vale+g.vale); if(s.back.length) e.tr++;
@@ -905,7 +907,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(!o || typeof o.status!=="number") throw new Error("ponte"); return o;
     });
   }
-  function blPlain(s){ return s.out.length>0 && !s.back.length && !s.vps.length && !s.pays.some(function(p){ return p.m==="vale"; }); }
+  function blNeed(s){ return s.out.length>0 || s.back.some(function(b){ return b.kind!=="defeito"; }); }
+  function obsTxt(t){ return String(t).replace(/["\\]/g,"").slice(0,190); }
   function blPill(s){
     var b=s.bl; if(!b) return "";
     if(b.st==="ok") return '<span class="pill ok">Bling nº '+(b.num||"")+'</span>';
@@ -923,58 +926,115 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   function blBody(s){
     var d=iso(s.ts), itens=s.out.map(function(l){ return {produto:{id:BL.pid[l.sku]}, codigo:l.sku, descricao:l.label, unidade:"UN", quantidade:l.qty, valor:l.price}; });
-    var parc=[]; s.pays.forEach(function(p){ var v=p.m==="dinheiro" ? r2(p.v-(s.troco||0)) : p.v; if(v>0) parc.push({dataVencimento:d, valor:v, formaPagamento:{id:FORMA[p.m]}, observacoes:p.m==="credito" && p.parc>1 ? p.parc+"x" : ""}); });
-    var o={numeroLoja:s.key, data:d, dataSaida:d, contato:{id:CONSUMIDOR}, loja:{id:CANAL}, categoria:{id:CATEG}, itens:itens, parcelas:parc,
-           observacoesInternas:"PDV Sôffi · venda nº "+s.n+" · caixa "+s.by+(s.canal==="whats" ? " · WhatsApp" : "")+(s.disc ? " · desconto: "+s.disc.why : "")};
+    var out=s.t.out, frete=s.t.frete||0, D=r2(Math.min(out, (s.t.back||0)+(s.t.disc||0))), total=r2(out+frete-D);
+    var P=[]; s.pays.forEach(function(p){ var v=p.m==="dinheiro" ? r2(p.v-(s.troco||0)) : p.v; if(v>0) P.push({m:p.m, v:v, parc:p.parc, code:p.code}); });
+    // o que foi pago a mais que o pedido (vale-presente comprado junto) não entra no pedido
+    var ex=r2(sum(P,function(p){ return p.v; })-total);
+    for(var i=P.length-1;i>=0 && ex>0;i--){ var t=Math.min(P[i].v, ex); P[i].v=r2(P[i].v-t); ex=r2(ex-t); }
+    var parc=P.filter(function(p){ return p.v>0; }).map(function(p){ return {dataVencimento:d, valor:p.v, formaPagamento:{id:FORMA[p.m]}, observacoes:p.m==="credito" && p.parc>1 ? p.parc+"x" : (p.m==="vale" ? p.code : "")}; });
+    var ob="PDV Sôffi · venda nº "+s.n+" · caixa "+s.by+(s.canal==="whats" ? " · WhatsApp" : "")+(s.disc ? " · desconto: "+s.disc.why : "");
+    if(s.back.length) ob+=" · TROCA, voltou: "+s.back.map(function(x){ return x.label+" cód. "+x.sku+" R$ "+num(x.value)+(x.kind==="defeito" ? " (defeito, não volta ao estoque)" : ""); }).join("; ");
+    s.pays.forEach(function(p){ if(p.m==="vale") ob+=" · vale usado "+p.code+" R$ "+num(p.v); });
+    s.vps.forEach(function(v){ ob+=" · vale-presente vendido "+v.code+" R$ "+num(v.v)+" (fora do pedido)"; });
+    var o={numeroLoja:s.key, data:d, dataSaida:d, contato:{id:CONSUMIDOR}, loja:{id:CANAL}, categoria:{id:CATEG}, itens:itens, parcelas:parc, observacoesInternas:ob};
     if(VEND[s.seller]) o.vendedor={id:VEND[s.seller]};
-    if(s.t.disc) o.desconto={valor:s.t.disc, unidade:"REAL"};
-    if(s.t.frete) o.transporte={frete:s.t.frete};
+    if(D>0) o.desconto={valor:D, unidade:"REAL"};
+    if(frete) o.transporte={frete:frete};
     return o;
+  }
+  // Entrada/saída avulsa no depósito Loja (só o que a ponte deixa: até 5 peças, observação começando por "PDV").
+  function blMove(pid, op, q, txt){
+    var steps=Promise.resolve(), left=q;
+    while(left>0){ (function(n){ steps=steps.then(function(){ return bcall("post","estoques",{produto:{id:pid}, deposito:{id:LOJA}, operacao:op, quantidade:n, observacoes:obsTxt(txt)}).then(function(r){ if(r.status>=400) throw {bl:"Estoque: "+blErr(r)}; }); }); })(Math.min(5,left)); left-=5; }
+    return steps;
+  }
+  function blPids(skus){
+    var need=skus.filter(function(c,i){ return !BL.pid[c] && skus.indexOf(c)===i; });
+    if(!need.length) return Promise.resolve();
+    return bcall("get","produtos?"+need.map(function(c){ return "codigos[]="+encodeURIComponent(c); }).join("&")+"&criterio=5").then(function(r){
+      ((r.resposta && r.resposta.data) || []).forEach(function(d){ BL.pid[String(d.codigo)]=d.id; });
+      var miss=need.filter(function(c){ return !BL.pid[c]; })[0];
+      if(miss) throw {bl:"Peça não existe no Bling: cód. "+miss};
+    });
+  }
+  // Peça vendida que o Bling diz não ter: entra 1 na Loja (com o motivo) e sai na venda. Nunca fica negativo, nunca trava.
+  function blFill(s){
+    var b=s.bl, q={}; s.out.forEach(function(l){ q[l.sku]=(q[l.sku]||0)+l.qty; });
+    var skus=Object.keys(q);
+    return bcall("get","estoques/saldos?"+skus.map(function(c){ return "idsProdutos[]="+BL.pid[c]; }).join("&")).then(function(r){
+      var fis={}; ((r.resposta && r.resposta.data) || []).forEach(function(x){ var dep=(x.depositos||[]).filter(function(y){ return y.id===LOJA; })[0]; fis[String(x.produto.codigo)]=dep ? Math.max(dep.saldoFisico,0) : 0; });
+      var chain=Promise.resolve();
+      skus.forEach(function(c){
+        var falta=q[c]-(fis[c]||0); if(falta<=0) return;
+        var l=s.out.filter(function(x){ return x.sku===c; })[0], lib=l.nsBy || null;
+        chain=chain.then(function(){
+          return blMove(BL.pid[c], "E", falta, "PDV · "+(lib ? "liberada sem estoque · liberou "+lib : "sem estoque sem liberação")+" · venda nº "+s.n+" · caixa "+s.by)
+            .then(function(){ (b.ent=b.ent||[]).push({sku:c, label:l.label, q:falta, lib:lib}); });
+        });
+      });
+      return chain;
+    });
   }
   // Uma venda por vez. Cada passo fica gravado, então se a internet cair ele continua de onde parou e não duplica.
   function blSend(s){
-    var b=s.bl, need=s.out.filter(function(l){ return !BL.pid[l.sku]; }).map(function(l){ return l.sku; }), step=Promise.resolve();
+    var b=s.bl, backIn=s.back.map(function(x,i){ return {x:x, i:i}; }).filter(function(o){ return o.x.kind!=="defeito"; });
+    var fail=function(e){ if(e && e.bl){ b.st="erro"; b.msg=e.bl; throw new Error("stop"); } throw e; };
     if(b.st==="cancelar"){
-      return bcall("post","pedidos/vendas/"+b.id+"/estornar-estoque").then(function(){ return bcall("patch","pedidos/vendas/"+b.id+"/situacoes/"+SIT_CANC); })
-        .then(function(r){ if(r.status>=400){ b.st="erro"; b.msg="Cancelar: "+blErr(r); } else b.st="cancelada"; });
+      var c=Promise.resolve();
+      if(b.id && !b.undoOrd) c=c.then(function(){ return bcall("post","pedidos/vendas/"+b.id+"/estornar-estoque"); })
+        .then(function(){ return bcall("patch","pedidos/vendas/"+b.id+"/situacoes/"+SIT_CANC); })
+        .then(function(r){ if(r.status>=400) throw {bl:"Cancelar: "+blErr(r)}; b.undoOrd=true; });
+      (b.bk||[]).forEach(function(i){ c=c.then(function(){ if((b.bkUndo=b.bkUndo||[]).indexOf(i)>=0) return; var x=s.back[i]; return blMove(BL.pid[x.sku], "S", 1, "PDV · troca nº "+s.n+" cancelada · peça sai de novo").then(function(){ b.bkUndo.push(i); }); }); });
+      return c.then(function(){ b.st="cancelada"; }).catch(fail);
     }
-    if(need.length) step=bcall("get","produtos?"+need.map(function(c){ return "codigos[]="+encodeURIComponent(c); }).join("&")+"&criterio=5").then(function(r){
-      ((r.resposta && r.resposta.data) || []).forEach(function(d){ BL.pid[String(d.codigo)]=d.id; });
-      var miss=s.out.filter(function(l){ return !BL.pid[l.sku]; })[0];
-      if(miss){ b.st="erro"; b.msg="Peça não existe no Bling: "+miss.label+" (cód. "+miss.sku+")"; throw new Error("stop"); }
+    var step=blPids(s.out.map(function(l){ return l.sku; }).concat(backIn.map(function(o){ return o.x.sku; })));
+    if(s.out.length){
+      step=step.then(function(){
+        if(b.id) return;
+        var look = b.sent ? bcall("get","pedidos/vendas?numerosLojas[]="+encodeURIComponent(s.key)) : Promise.resolve(null);
+        return look.then(function(r){
+          var f=r && r.resposta && r.resposta.data && r.resposta.data[0];
+          if(f){ b.id=f.id; b.num=f.numero; return; }
+          b.sent=true;
+          return bcall("post","pedidos/vendas", blBody(s)).then(function(r2_){
+            var d=r2_.resposta && r2_.resposta.data;
+            if(r2_.status>=400 || !d || !d.id) throw {bl:blErr(r2_)};
+            b.id=d.id; b.num=d.numero || "";
+          });
+        });
+      }).then(function(){
+        if(b.est) return;
+        var lanca=function(){ return bcall("post","pedidos/vendas/"+b.id+"/lancar-estoque/"+LOJA); };
+        return lanca().then(function(r){
+          if(r.status<400) return r;
+          if(JSON.stringify(r.resposta||"").indexOf("insuficiente")<0) return r;
+          return blFill(s).then(lanca);
+        }).then(function(r){ if(r.status>=400) throw {bl:"Estoque: "+blErr(r)}; b.est=true; });
+      }).then(function(){
+        return bcall("patch","pedidos/vendas/"+b.id+"/situacoes/"+SIT_OK).then(function(r){ if(r.status>=400) throw {bl:"Situação: "+blErr(r)}; });
+      });
+    }
+    backIn.forEach(function(o){
+      step=step.then(function(){
+        if((b.bk=b.bk||[]).indexOf(o.i)>=0) return;
+        return blMove(BL.pid[o.x.sku], "E", 1, "PDV · troca · venda nº "+s.n+" · peça volta ao estoque · caixa "+s.by).then(function(){ b.bk.push(o.i); });
+      });
     });
     return step.then(function(){
-      if(b.id) return;
-      var look = b.sent ? bcall("get","pedidos/vendas?numerosLojas[]="+encodeURIComponent(s.key)) : Promise.resolve(null);
-      return look.then(function(r){
-        var f=r && r.resposta && r.resposta.data && r.resposta.data[0];
-        if(f){ b.id=f.id; b.num=f.numero; return; }
-        b.sent=true;
-        return bcall("post","pedidos/vendas", blBody(s)).then(function(r2_){
-          var d=r2_.resposta && r2_.resposta.data;
-          if(r2_.status>=400 || !d || !d.id){ b.st="erro"; b.msg=blErr(r2_); throw new Error("stop"); }
-          b.id=d.id; b.num=d.numero || "";
-        });
-      });
-    }).then(function(){
-      if(b.est) return;
-      return bcall("post","pedidos/vendas/"+b.id+"/lancar-estoque/"+LOJA).then(function(r){ if(r.status>=400){ b.st="erro"; b.msg="Estoque: "+blErr(r); throw new Error("stop"); } b.est=true; });
-    }).then(function(){
-      return bcall("patch","pedidos/vendas/"+b.id+"/situacoes/"+SIT_OK).then(function(r){ if(r.status>=400){ b.st="erro"; b.msg="Situação: "+blErr(r); throw new Error("stop"); } b.st="ok"; b.at=Date.now(); });
-    }).then(function(){
-      if(b.num) return;
+      b.st="ok"; b.at=Date.now(); b.msg="";
+      if(!b.id || b.num) return;
       return bcall("get","pedidos/vendas/"+b.id).then(function(r){ var d=r.resposta && r.resposta.data; if(d && d.numero) b.num=d.numero; }).catch(function(){});
-    });
+    }).catch(fail);
   }
   function blQueue(){
     var out=[]; allCx().forEach(function(k){ k.sales.forEach(function(s){ if(s.bl && (s.bl.st==="fila" || s.bl.st==="cancelar")) out.push({k:k, s:s}); }); });
-    return out.sort(function(a,b){ return a.s.ts-b.s.ts; });
+    return out.sort(function(a,b){ return (a.s.ts+((a.s.bl.tries||0)>=2?1e13:0))-(b.s.ts+((b.s.bl.tries||0)>=2?1e13:0)); });
   }
   function pump(){
     if(BL.busy || !ponte()) { blFoot(); return; }
     var q=blQueue(); if(!q.length){ blFoot(); return; }
     var x=q[0]; BL.busy=true; blFoot();
-    blSend(x.s).catch(function(e){ if(!e || e.message!=="stop"){ x.s.bl.tries=(x.s.bl.tries||0)+1; return "net"; } }).then(function(net){
+    blSend(x.s).catch(function(e){ if(!e || e.message!=="stop"){ var b=x.s.bl; b.tries=(b.tries||0)+1; if(b.tries>=8){ b.st="erro"; b.msg="A ponte não respondeu depois de 8 tentativas"; b.tries=0; return; } return "net"; } }).then(function(net){
       BL.busy=false; save("cx-"+x.k.id); blFoot();
       if(["day","admin","cash"].indexOf(UI.view)>=0){ var a=document.activeElement; if(!(a && (a.tagName==="INPUT"))) go(UI.view, true); }
       if(net==="net") setTimeout(pump, 15000); else setTimeout(pump, 400);
@@ -1011,7 +1071,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   $("ad-bl").addEventListener("click", function(e){
     var b=e.target.closest("[data-blretry]"); if(!b) return;
-    allCx().forEach(function(k){ k.sales.forEach(function(s){ if(s.key===b.dataset.blretry && s.bl && s.bl.st==="erro"){ s.bl.st = s.bl.id && s.canceled ? "cancelar" : "fila"; s.bl.msg=""; save("cx-"+k.id); } }); });
+    allCx().forEach(function(k){ k.sales.forEach(function(s){ if(s.key===b.dataset.blretry && s.bl && s.bl.st==="erro"){ s.bl.st = s.canceled ? "cancelar" : "fila"; s.bl.msg=""; s.bl.tries=0; save("cx-"+k.id); } }); });
     renderBling(); pump();
   });
   // Ativação: o endereço e a chave da ponte ficam cifrados no site. O código de ativação abre e guarda neste computador.
@@ -1072,7 +1132,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
       F.push({txt:"Abertura com diferença · abriu com "+brl(k.float)+", tinha ficado "+brl(k.expFloat), val:(od>0?"sobra ":"falta ")+brl(Math.abs(od)), neg:true});
     }
     if(k.openNote) F.push({txt:"Abertura: o dinheiro não batia · sistema "+brl(k.float)+", contou "+brl(k.openNote.counted), val:(k.openNote.counted>k.float?"sobra ":"falta ")+brl(Math.abs(r2(k.openNote.counted-k.float))), neg:true});
-    k.sales.forEach(function(s){ if(s.canceled) return; s.out.forEach(function(l){ if(l.ns) F.push({txt:"Vendida sem estoque · "+l.label+" · cód. "+l.sku+" · nº "+s.n+" · liberou "+l.nsBy, val:plural(l.ns,"peça","peças"), neg:true}); }); });
+    k.sales.forEach(function(s){ if(s.canceled) return; s.out.forEach(function(l){ if(l.ns) F.push({txt:"Vendida sem estoque · "+l.label+" · cód. "+l.sku+" · nº "+s.n+" · liberou "+l.nsBy, val:plural(l.ns,"peça","peças"), neg:true}); });
+      ((s.bl && s.bl.ent) || []).forEach(function(e){ if(!e.lib) F.push({txt:"Vendida sem estoque SEM liberação · "+e.label+" · cód. "+e.sku+" · nº "+s.n, val:plural(e.q,"peça","peças"), neg:true}); }); });
     st.discs.forEach(function(s){ F.push({txt:"Desconto · nº "+s.n+" · "+s.seller+" · "+s.disc.why, val:"− "+brl(s.t.disc), neg:true}); });
     st.refunds.forEach(function(s){ F.push({txt:"Dinheiro devolvido (defeito) · nº "+s.n+" · "+MNAME[s.refund.m], val:"− "+brl(s.refund.v), neg:true}); });
     k.sales.forEach(function(s){
@@ -1142,8 +1203,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   $("ns-no").addEventListener("click", function(){ var c=UI.cart; c.out=c.out.filter(function(x){ return x.p.sku!==UI.ns; }); UI.ns=null; renderNs(); changed(); $("q").focus(); });
   function nsOk(){
-    var it=UI.ns && UI.cart.out.filter(function(x){ return x.p.sku===UI.ns; })[0], m=managerBy($("ns-pw").value), er=$("ns-err"); if(!it) return;
-    if(!m){ er.textContent="Senha errada. Só a retaguarda libera."; er.hidden=false; return; }
+    var it=UI.ns && UI.cart.out.filter(function(x){ return x.p.sku===UI.ns; })[0], m=liberaBy($("ns-pw").value), er=$("ns-err"); if(!it) return;
+    if(!m){ er.textContent="Senha errada."; er.hidden=false; return; }
     it.rel={by:m.nome}; UI.ns=null; renderNs(); hideErr(); renderSell(); $("q").focus();
   }
   $("ns-ok").addEventListener("click", nsOk);
@@ -1349,7 +1410,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(t.due<0){ showErr(lowMsg(c, t)); return; }
     if(!c.seller){ showErr("Escolha a vendedora."); return; }
     var lack=lacking();
-    if(lack){ UI.ns=lack.p.sku; renderNs(); showErr("Peça sem estoque na Loja. Libere com a senha da retaguarda ou tire a peça."); $("ns-pw").focus(); return; }
+    if(lack){ UI.ns=lack.p.sku; renderNs(); showErr("Peça sem estoque na Loja. Libere com a senha da Dai ou da retaguarda, ou tire a peça."); $("ns-pw").focus(); return; }
     if(t.due>0){
       if(t.paid<t.due){ showErr(c.pays.length ? "Falta receber "+brl(r2(t.due-t.paid))+"." : "Escolha a forma de pagamento."); return; }
       if(t.troco>0 && t.cash<t.troco){ showErr("O valor passou do total. Acerte o pagamento."); return; }
@@ -1363,7 +1424,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
       troco:t.due>0 ? t.troco : 0, refund:null,
       t:{out:t.out,vp:t.vp,frete:t.frete,back:t.back,disc:t.disc,due:t.gross,vale:t.vale}, canceled:null,
       key:"PDV-"+gavOf(k)+"-"+now.toString(36), bl:null};
-    sale.bl = {st: blPlain(sale) ? "fila" : "manual", tries:0};
+    sale.bl = {st: blNeed(sale) ? "fila" : "nao", tries:0};
     sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); valesChanged=true; } } });
     sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, until:v.until}); valesChanged=true; });
     k.sales.unshift(sale); save("cx-"+k.id); if(valesChanged) save("vales"); setTimeout(pump, 50);
@@ -1440,7 +1501,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
       s.vps.forEach(function(v){ var x=findVale(v.code); if(x){ x.saldo=0; x.canceled=true; vch=true; } });
       s.pays.forEach(function(p){ if(p.m==="vale"){ var u=findVale(p.code); if(u){ u.saldo=r2(u.saldo+p.v); vch=true; } } });
       s.canceled={why:why, at:Date.now(), by:UI.user.nome}; UI.askCancel=null;
-      if(s.bl){ if(s.bl.id) s.bl.st="cancelar"; else if(s.bl.st==="fila" || s.bl.st==="erro") s.bl.st="nao"; } setTimeout(pump, 50);
+      if(s.bl){ if(s.bl.id || (s.bl.bk && s.bl.bk.length)) s.bl.st="cancelar"; else if(s.bl.st==="fila" || s.bl.st==="erro") s.bl.st="nao"; } setTimeout(pump, 50);
       save("cx-"+k.id); if(vch) save("vales"); renderDay(); $("tab-n").textContent=k.sales.length;
     }
   });
