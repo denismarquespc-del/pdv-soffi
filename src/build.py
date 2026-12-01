@@ -17,6 +17,21 @@ users=json.loads(os.environ['PDV_USERS'])
 hp=js[js.index('  function hp(s){'):js.index('  function okPw(')]
 node="%s\nvar U=%s; U.forEach(function(u){ u.h=hp(String(u.senha)); delete u.senha; }); console.log(JSON.stringify(U));" % (hp, json.dumps(users))
 hashed=subprocess.run(['node','-e',node],capture_output=True,text=True,check=True).stdout.strip()
+# ponte do Bling: endereço e chave vêm do ambiente e entram cifrados com o código de ativação
+if os.environ.get('PDV_PONTE') and os.environ.get('PDV_ATIVACAO'):
+    enc_js = """
+const c=require('crypto').webcrypto; (async()=>{
+  const code=process.env.PDV_ATIVACAO, data=process.env.PDV_PONTE, n=310000;
+  const s=c.getRandomValues(new Uint8Array(16)), iv=c.getRandomValues(new Uint8Array(12)), e=new TextEncoder();
+  const km=await c.subtle.importKey('raw', e.encode(code), 'PBKDF2', false, ['deriveKey']);
+  const k=await c.subtle.deriveKey({name:'PBKDF2',salt:s,iterations:n,hash:'SHA-256'}, km, {name:'AES-GCM',length:256}, false, ['encrypt']);
+  const ct=new Uint8Array(await c.subtle.encrypt({name:'AES-GCM',iv}, k, e.encode(data)));
+  const b=x=>Buffer.from(x).toString('base64');
+  console.log(JSON.stringify({s:b(s), iv:b(iv), ct:b(ct), n}));
+})();"""
+    pe=subprocess.run(['node','-e',enc_js],capture_output=True,text=True,check=True).stdout.strip()
+    assert js.count('  var PONTE_ENC = null;')==1
+    js=js.replace('  var PONTE_ENC = null;','  var PONTE_ENC = '+pe+';')
 a=js.index('  var DEF_USERS = '); b=js.index('\n',a)
 js=js[:a]+'  var DEF_USERS = '+hashed+';'+js[b:]
 assert '"senha"' not in js[a:a+len(hashed)+40]

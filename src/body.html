@@ -31,6 +31,15 @@
       </div>
       <p class="err" id="login-err" role="alert" hidden></p>
     </div>
+    <div class="card" id="act-card" hidden>
+      <h2>Ligar ao Bling</h2>
+      <div class="inline">
+        <input class="field" id="act-code" type="password" autocomplete="off" placeholder="Código de ativação" aria-label="Código de ativação">
+        <button class="sm go" id="act-ok" type="button">Ligar</button>
+      </div>
+      <p class="err" id="act-err" role="alert" hidden></p>
+    </div>
+    <div class="foot"><button class="alt-link" id="act-open" type="button" hidden>Ligar este computador ao Bling</button></div>
   </section>
 
   <!-- ABRIR CAIXA -->
@@ -193,6 +202,7 @@
     <div class="card">
       <div class="between"><h2>Caixa</h2><span class="pill ok">Aberto</span></div>
       <p class="sub" id="cash-info"></p>
+      <p class="sub" id="cash-bling"></p>
       <div class="btns">
         <button class="sm line" type="button" data-mv="sangria">Sangria (tirar dinheiro)</button>
         <button class="sm line" type="button" data-mv="suprimento">Suprimento (pôr dinheiro)</button>
@@ -295,7 +305,7 @@
     <div class="card">
       <div class="between"><h2>Hoje</h2><span class="sub" id="td-date"></span></div>
       <div class="duo">
-        <div class="group"><span class="lbl">Vendas da loja</span><p class="big" id="td-loja">R$ 0,00</p><p class="sub" id="td-loja-sub"></p></div>
+        <div class="group"><span class="lbl">Vendas da loja</span><p class="big" id="td-loja">R$ 0,00</p><p class="sub" id="td-loja-sub"></p><p class="sub" id="td-bling"></p></div>
         <div class="group"><span class="lbl">Vendas do site</span><p class="big" id="td-site">—</p><p class="sub" id="td-site-sub"></p></div>
       </div>
     </div>
@@ -318,6 +328,10 @@
       <div class="group"><span class="lbl">Ranking de vendedoras</span><div class="kv" id="ap-rank"></div></div>
       <div class="group"><span class="lbl">Peças mais vendidas</span><div class="kv" id="ap-pecas"></div></div>
       <div class="group"><span class="lbl">Outros números</span><div class="kv" id="ap-extra"></div></div>
+    </div>
+    <div class="card">
+      <div class="between"><h2>Bling</h2><span class="sub" id="bl-n"></span></div>
+      <div class="kv" id="ad-bl"></div>
     </div>
     <div class="card">
       <div class="group">
@@ -358,5 +372,5 @@
   </section>
 
   <p class="sub center" id="sync">Dados salvos só neste aparelho.</p>
-  <p class="sub center">Protótipo: não baixa o estoque no Bling. O estoque aqui é de teste: cada peça começa com 2.</p>
+  <p class="sub center" id="bl-foot"></p>
 </div>
