@@ -32,6 +32,12 @@ const c=require('crypto').webcrypto; (async()=>{
     pe=subprocess.run(['node','-e',enc_js],capture_output=True,text=True,check=True).stdout.strip()
     assert js.count('  var PONTE_ENC = null;')==1
     js=js.replace('  var PONTE_ENC = null;','  var PONTE_ENC = '+pe+';')
+# versão: carimbo da montagem (hora de Brasília). O aplicativo compara com version.json e se atualiza sozinho.
+import datetime
+ver=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=-3))).strftime('%d/%m %H:%M')
+assert js.count('  var VERSION = "dev";')==1
+js=js.replace('  var VERSION = "dev";','  var VERSION = "'+ver+'";')
+open('version.json','w',encoding='utf-8').write(json.dumps({"v":ver}))
 a=js.index('  var DEF_USERS = '); b=js.index('\n',a)
 js=js[:a]+'  var DEF_USERS = '+hashed+';'+js[b:]
 assert '"senha"' not in js[a:a+len(hashed)+40]
