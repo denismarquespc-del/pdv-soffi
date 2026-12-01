@@ -1,0 +1,1007 @@
+  var LOGO = document.querySelector(".brand img").src;
+  // Padrões de teste. Os logins e as vendedoras de verdade ficam no banco (pdv/cfg) e quem muda é o Claude, a pedido do Denis.
+  var DEF_SELLERS = ["Shirley", "Ana Júlia", "Talita", "Geovana Regina", "Isabella", "Milena", "Emili", "Geovana Aguiar", "Rebeca", "Dayanne"];
+  var DEF_USERS = [];   // preenchido na montagem (src/build.py), sem senha em texto
+  var DEMO_STOCK = 2;   // protótipo: estoque de teste. No PDV de verdade vem do depósito Loja do Bling.
+  var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
+  // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
+  function hp(s){ s="soffi-pdv|"+s; var h1=0xdeadbeef, h2=0x41c6ce57; for(var i=0,ch;i<s.length;i++){ ch=s.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+    return (4294967296*(2097151&h2)+(h1>>>0)).toString(36); }
+  function okPw(u, pw){ return !!u && (u.h ? hp(String(pw))===u.h : String(u.senha)===String(pw)); }
+  function isBack(u){ return !!u && (u.papel==="denis" || u.papel==="gerente"); }
+  var WHATS_SELLER = "Geovana Aguiar";
+  var REASONS = ["Tamanho","Modelo ou cor"];
+  var METHODS = [{id:"pix",nome:"Pix"},{id:"debito",nome:"Débito"},{id:"credito",nome:"Crédito"},{id:"dinheiro",nome:"Dinheiro"},{id:"link",nome:"Link"}];
+  var MNAME = {pix:"Pix",debito:"Débito",credito:"Crédito",dinheiro:"Dinheiro",link:"Link de pagamento",vale:"Vale-presente"};
+  var CONF = [{id:"dinheiro",nome:"Dinheiro na gaveta"},{id:"pix",nome:"Pix"},{id:"debito",nome:"Débito"},{id:"credito",nome:"Crédito"},{id:"link",nome:"Link de pagamento"}];
+  var DISC_MAX = 0.10, DAY = 86400000;
+
+  function p2(n){ return String(n).padStart(2,"0"); }
+  function fd(ms){ var d=new Date(ms); return p2(d.getDate())+"/"+p2(d.getMonth()+1)+"/"+d.getFullYear(); }
+  function ft(ms){ var d=new Date(ms); return p2(d.getHours())+":"+p2(d.getMinutes()); }
+  function fdt(ms){ return fd(ms)+" "+ft(ms); }
+  function plus3m(ms){ var d=new Date(ms); d.setMonth(d.getMonth()+3); return d.getTime(); }
+  function $(id){ return document.getElementById(id); }
+  function brl(n){ return n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}); }
+  function num(n){ return n.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function r2(n){ return Math.round(n*100)/100; }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+  function money(t){ var v=parseFloat(String(t).replace(/[^\d,.-]/g,"").replace(/\.(?=\d{3}(\D|$))/g,"").replace(",",".")); return isFinite(v)&&v>=0 ? r2(v) : null; }
+  function sum(list, f){ return r2(list.reduce(function(a,x){ return a+f(x); },0)); }
+  function clone(o){ return JSON.parse(JSON.stringify(o)); }
+  function plural(n, one, many){ return n+" "+(n===1?one:many); }
+  function bySku(sku){ return CATALOG.filter(function(p){ return p.sku===sku; })[0]; }
+  function line(it){
+    var l={sku:it.p.sku, label:it.p.label, price:it.p.preco, qty:it.qty};
+    if(it.rel){ var ns=Math.min(it.qty, it.qty-Math.max(stockOf(it.p.sku),0)); if(ns>0){ l.ns=ns; l.nsBy=it.rel.by; } }
+    return l;
+  }
+
+  /* ---------- dados: ficam no aparelho e, quando a nuvem responde, também no banco do artefato ---------- */
+  var LSP = "soffi-pdv2:";
+  var DB = {cfg:null, meta:{wipedAt:0}, vales:{list:[]}, site:null, cx:{}};
+  var remote = null, writing = {}, dirty = {}, retried = {};
+  function lsGet(k){ try{ var v=localStorage.getItem(LSP+k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
+  function lsSet(k,o){ try{ localStorage.setItem(LSP+k, JSON.stringify(o)); }catch(e){} }
+  function lsDel(k){ try{ localStorage.removeItem(LSP+k); }catch(e){} }
+  function lsKeys(){ var out=[]; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && k.indexOf(LSP)===0) out.push(k.slice(LSP.length)); } }catch(e){} return out; }
+  function isDocKey(k){ return k==="cfg" || k==="meta" || k==="vales" || k==="site" || k.indexOf("cx-")===0; }
+  function getDoc(k){ return k==="cfg" ? DB.cfg : k==="meta" ? DB.meta : k==="vales" ? DB.vales : k==="site" ? DB.site : DB.cx[k.slice(3)]; }
+  function putDoc(k,o){
+    if(k==="cfg") DB.cfg=o; else if(k==="meta") DB.meta=o; else if(k==="site") DB.site=o;
+    else if(k==="vales"){ if(!o.list) o.list=[]; DB.vales=o; }
+    else if(k.indexOf("cx-")===0){ if(!o.sales) o.sales=[]; if(!o.moves) o.moves=[]; if(!o.tries) o.tries=[]; if(!o.counted) o.counted={}; DB.cx[k.slice(3)]=o; }
+  }
+  function loadLocal(){ lsKeys().forEach(function(k){ if(!isDocKey(k)) return; var o=lsGet(k); if(o && typeof o==="object") putDoc(k,o); }); }
+  function setSync(s){
+    var el=$("sync"); if(!el) return;
+    el.textContent = s==="on" ? "Dados salvos na nuvem. A retaguarda abre em qualquer aparelho com a conta do Denis no Claude."
+      : s==="wait" ? "A nuvem ainda não respondeu. Por enquanto os dados ficam neste aparelho." : "Dados salvos só neste aparelho.";
+  }
+  function push(k){
+    if(!remote) return;
+    if(writing[k]){ dirty[k]=true; return; }
+    var o=getDoc(k); if(!o) return;
+    var body; try{ body=clone(o); }catch(e){ return; }
+    writing[k]=true;
+    var ok=function(){ writing[k]=false; retried[k]=0; if(dirty[k]){ dirty[k]=false; push(k); } };
+    var fail=function(e){
+      writing[k]=false;
+      if(e && e.code==="unavailable" && !retried[k]){ retried[k]=1; setTimeout(function(){ push(k); }, 2500); return; }
+      dirty[k]=false; remote=null; setSync("local");
+    };
+    try{ remote.doc("pdv/"+k).set(body).then(ok, fail); }catch(e){ fail(e); }
+  }
+  function save(k){ var o=getDoc(k); if(!o) return; o.u=Date.now(); lsSet(k,o); push(k); }
+  function applyWipe(){
+    var w=(DB.meta && DB.meta.wipedAt) || 0; if(!w) return;
+    Object.keys(DB.cx).forEach(function(id){ if((DB.cx[id].u||0)<w){ delete DB.cx[id]; lsDel("cx-"+id); } });
+    if((DB.vales.u||0)<w){ DB.vales={list:[],u:w}; lsSet("vales",DB.vales); }
+  }
+  function connect(){
+    if(!window.claude || typeof window.claude.use!=="function"){ setSync("local"); return; }
+    var p; try{ p=window.claude.use("db"); }catch(e){ setSync("local"); return; }
+    p.then(function(db){
+      if(!db){ setSync("local"); return; }
+      var first=true, timer=setTimeout(function(){ if(first) setSync("wait"); }, 10000);
+      try{
+        db.collection("pdv").onSnapshot(function(snap){
+          var seen={}, changed=false;
+          snap.docs.forEach(function(d){
+            var data=d.data(); if(!data || !isDocKey(d.id)) return;
+            seen[d.id]=data.u||0;
+            var loc=getDoc(d.id);
+            if(!loc || (data.u||0)>(loc.u||0)){ var c=clone(data); putDoc(d.id,c); lsSet(d.id,c); changed=true; }
+          });
+          applyWipe();
+          if(!snap.metadata.fromCache && first){
+            first=false; clearTimeout(timer); remote=db; setSync("on");
+            var w=(DB.meta && DB.meta.wipedAt) || 0;
+            ["meta","vales"].concat(Object.keys(DB.cx).map(function(id){ return "cx-"+id; })).forEach(function(k){
+              var o=getDoc(k); if(!o || !o.u) return;
+              if(o.u>w && (seen[k]===undefined || o.u>seen[k])) push(k);
+            });
+          }
+          if(changed) refresh();
+        }, function(){ clearTimeout(timer); remote=null; setSync("local"); });
+      }catch(e){ clearTimeout(timer); setSync("local"); }
+    }, function(){ setSync("local"); });
+  }
+
+  /* ---------- quem, caixas, números ---------- */
+  function users(){ return (DB.cfg && DB.cfg.users && DB.cfg.users.length) ? DB.cfg.users : DEF_USERS; }
+  function sellers(){ return (DB.cfg && DB.cfg.sellers && DB.cfg.sellers.length) ? DB.cfg.sellers : DEF_SELLERS; }
+  function allCx(){ return Object.keys(DB.cx).map(function(id){ return DB.cx[id]; }); }
+  function curCx(){ var u=UI.user; if(!u) return null; return allCx().filter(function(c){ return c.status==="aberto" && c.user===u.id; })[0] || null; }
+  // A gaveta é uma só: quem abre recebe o que ficou no último fechamento, seja de quem for.
+  // A loja tem duas gavetas: Caixa 1 e Caixa 2. Cada uma abre com o que ficou no seu último fechamento, seja de quem for.
+  function gavOf(k){ return k.gav||1; }
+  function cxName(k){ return "Caixa "+gavOf(k); }
+  function gavNow(){ if(!UI.gav){ var g=+lsGet("gav"); UI.gav = g===2 ? 2 : 1; } return UI.gav; }
+  function openBy(g){ return allCx().filter(function(c){ return c.status==="aberto" && gavOf(c)===g; })[0] || null; }
+  function lastClosed(g){ return allCx().filter(function(c){ return c.status==="fechado" && c.closed && gavOf(c)===g; }).sort(function(a,b){ return b.closed.at-a.closed.at; })[0] || null; }
+  // Estoque de teste: começa em DEMO_STOCK, baixa na venda, volta no cancelamento e na troca (defeito não volta).
+  function stockOf(sku){
+    var n=DEMO_STOCK;
+    allCx().forEach(function(k){ k.sales.forEach(function(s){
+      if(s.canceled) return;
+      s.out.forEach(function(l){ if(l.sku===sku) n-=l.qty; });
+      s.back.forEach(function(b){ if(b.sku===sku && b.kind==="troca") n+=1; });
+    }); });
+    return n;
+  }
+  function managerBy(pw){ return users().filter(function(u){ return isBack(u) && okPw(u, pw); })[0] || null; }
+  function nextSaleN(){ var m=1000; allCx().forEach(function(c){ c.sales.forEach(function(s){ if(s.n>m) m=s.n; }); }); return m+1; }
+  function nextCxN(){ var m=0; allCx().forEach(function(c){ if(c.n>m) m=c.n; }); return m+1; }
+  function valeCode(){
+    var A="ABCDEFGHJKMNPQRSTUVWXYZ23456789", c;
+    do{ c="VP-"; for(var i=0;i<6;i++) c+=A.charAt(Math.floor(Math.random()*A.length)); }while(DB.vales.list.some(function(x){ return x.code===c; }));
+    return c;
+  }
+  function findVale(code){ return DB.vales.list.filter(function(x){ return x.code===code; })[0]; }
+
+  function newCart(){ return {out:[], vps:[], vales:[], back:[], seller:null, canal:"loja", frete:0, disc:null, pays:[], backOpen:false, backMode:"troca", refund:false, refundM:null}; }
+  var UI = {user:null, pick:null, view:"login", cart:newCart(), uid:1, last:null, askCancel:null, mv:null, cashErr:null, cashFail:null,
+            report:null, repText:"", force:null, stale:false, histFrom:null, rk:null, ap:null, pc:null, gav:0, ns:null, printNow:false};
+
+  /* ---------- contas ---------- */
+  function totals(c){
+    var out = sum(c.out, function(it){ return it.p.preco*it.qty; });
+    var vp = sum(c.vps, function(v){ return v.v; });
+    var back = sum(c.back, function(it){ return it.value; });
+    var disc = c.disc ? Math.min(c.disc.v, r2(out*DISC_MAX)) : 0;
+    var frete = c.canal==="whats" ? (c.frete||0) : 0;
+    var gross = r2(out + vp + frete - back - disc);
+    var vale = sum(c.vales||[], function(v){ return v.saldo; });
+    var due = r2(gross - vale);   // o que falta pagar depois do vale-presente
+    var paid = sum(c.pays, function(p){ return p.v; });
+    var cash = sum(c.pays.filter(function(p){ return p.m==="dinheiro"; }), function(p){ return p.v; });
+    var troco = due>0 && paid>due ? r2(paid-due) : 0;
+    return {out:out, vp:vp, frete:frete, back:back, disc:disc, gross:gross, vale:vale, due:due, paid:paid, cash:cash, troco:troco,
+            nOut: c.out.reduce(function(a,it){return a+it.qty;},0), hasDef: c.back.some(function(b){ return b.kind==="defeito"; })};
+  }
+  function stats(k){
+    var st = {n:0, trocas:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, loja:0, whats:0, nWhats:0, vpSold:0, vpUsed:0,
+              backN:0, backV:0, outN:0, outV:0, diff:0, defects:0, refunds:[], discs:[], discV:0, canc:[], lines:[]};
+    k.sales.forEach(function(s){
+      if(s.canceled){ st.canc.push(s); return; }
+      st.n++;
+      var got = 0;
+      s.pays.forEach(function(p){ if(p.m==="vale"){ st.vpUsed = r2(st.vpUsed+p.v); } else { st.by[p.m] = r2(st.by[p.m]+p.v); got = r2(got+p.v); } });
+      if(s.troco){ st.by.dinheiro = r2(st.by.dinheiro - s.troco); got = r2(got - s.troco); }
+      if(s.refund){ st.by[s.refund.m] = r2(st.by[s.refund.m] - s.refund.v); got = r2(got - s.refund.v); st.refunds.push(s); }
+      if(s.canal==="whats"){ st.whats = r2(st.whats+got); st.nWhats++; } else st.loja = r2(st.loja+got);
+      st.vpSold = r2(st.vpSold + s.t.vp);
+      if(s.disc && s.t.disc){ st.discs.push(s); st.discV = r2(st.discV + s.t.disc); }
+      if(s.back.length){
+        st.trocas++; st.lines.push({s:s, got:got});
+        st.backN += s.back.length; st.backV = r2(st.backV + s.t.back);
+        st.outN += s.out.reduce(function(a,l){return a+l.qty;},0); st.outV = r2(st.outV + s.t.out);
+        if(got>0) st.diff = r2(st.diff + got);
+        s.back.forEach(function(b){ if(b.kind==="defeito") st.defects++; });
+      }
+    });
+    st.fat = r2(st.by.pix+st.by.debito+st.by.credito+st.by.dinheiro+st.by.link);
+    st.sup = sum(k.moves.filter(function(m){return m.t==="suprimento";}), function(m){return m.v;});
+    st.san = sum(k.moves.filter(function(m){return m.t==="sangria";}), function(m){return m.v;});
+    st.drawer = r2(k.float + st.by.dinheiro + st.sup - st.san);
+    return st;
+  }
+  /* ---------- período: ranking de vendedoras e relatório da retaguarda ---------- */
+  var PRESETS = [{id:"hoje",nome:"Hoje"},{id:"ontem",nome:"Ontem"},{id:"7d",nome:"7 dias"},{id:"mes",nome:"Este mês"},{id:"mesant",nome:"Mês passado"}];
+  function d0(ms){ var d=new Date(ms); d.setHours(0,0,0,0); return d.getTime(); }
+  function iso(ms){ var d=new Date(ms); return d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate()); }
+  function fromIso(s){ var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||""); return m ? new Date(+m[1],+m[2]-1,+m[3]).getTime() : null; }
+  function presetRange(id){
+    var t=d0(Date.now()), d=new Date(t), x;
+    if(id==="ontem"){ x=new Date(t); x.setDate(x.getDate()-1); return [x.getTime(), x.getTime()]; }
+    if(id==="7d"){ x=new Date(t); x.setDate(x.getDate()-6); return [x.getTime(), t]; }
+    if(id==="mes") return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), t];
+    if(id==="mesant") return [new Date(d.getFullYear(), d.getMonth()-1, 1).getTime(), new Date(d.getFullYear(), d.getMonth(), 0).getTime()];
+    return [t, t];
+  }
+  function newPeriod(){ var r=presetRange("hoje"); return {p:"hoje", from:r[0], to:r[1]}; }
+  function renderPeriod(pre, P){
+    if(P.p!=="custom"){ var r=presetRange(P.p); P.from=r[0]; P.to=r[1]; }
+    $(pre+"-p").innerHTML = PRESETS.map(function(x){ return '<button type="button" class="chip" data-p="'+x.id+'" aria-pressed="'+(P.p===x.id)+'">'+x.nome+'</button>'; }).join("");
+    $(pre+"-from").value=iso(P.from); $(pre+"-to").value=iso(P.to);
+    $(pre+"-when").textContent = P.from===P.to ? fd(P.from) : fd(P.from)+" a "+fd(P.to);
+  }
+  function bindPeriod(pre, get, cb){
+    $(pre+"-p").addEventListener("click", function(e){ var b=e.target.closest("[data-p]"); if(!b) return; var P=get(), r=presetRange(b.dataset.p); P.p=b.dataset.p; P.from=r[0]; P.to=r[1]; cb(); });
+    [pre+"-from", pre+"-to"].forEach(function(id){
+      $(id).addEventListener("change", function(){
+        var a=fromIso($(pre+"-from").value), b=fromIso($(pre+"-to").value), P=get(); if(a===null || b===null) return;
+        if(a>b){ if(id===pre+"-from") b=a; else a=b; }
+        P.p="custom"; P.from=a; P.to=b; cb();
+      });
+    });
+  }
+  function saleGot(s){
+    var by={pix:0,debito:0,credito:0,dinheiro:0,link:0}, got=0, vale=0, parc={};
+    s.pays.forEach(function(p){
+      if(p.m==="vale"){ vale=r2(vale+p.v); return; }
+      by[p.m]=r2(by[p.m]+p.v); got=r2(got+p.v);
+      if(p.m==="credito"){ var n=p.parc||1; parc[n]=r2((parc[n]||0)+p.v); }
+    });
+    if(s.troco){ by.dinheiro=r2(by.dinheiro-s.troco); got=r2(got-s.troco); }
+    if(s.refund){ by[s.refund.m]=r2(by[s.refund.m]-s.refund.v); got=r2(got-s.refund.v); }
+    return {by:by, got:got, vale:vale, parc:parc};
+  }
+  function periodAgg(P){
+    var a=P.from, b=P.to+DAY, S={}, M={};
+    var A={n:0, fat:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, parc:{}, vale:0, loja:0, whats:0, nWhats:0, trocas:0, pecas:0, discN:0, discV:0, canc:0, cancV:0, vpSold:0, ns:[], nsN:0};
+    allCx().forEach(function(k){ k.sales.forEach(function(s){
+      if(s.ts<a || s.ts>=b) return;
+      if(s.canceled){ A.canc++; A.cancV=r2(A.cancV+Math.max(s.t.due,0)); return; }
+      var g=saleGot(s), pcs=s.out.reduce(function(x,l){ return x+l.qty; },0);
+      A.n++; A.fat=r2(A.fat+g.got); A.vale=r2(A.vale+g.vale); A.pecas+=pcs; A.vpSold=r2(A.vpSold+s.t.vp);
+      Object.keys(g.by).forEach(function(m){ A.by[m]=r2(A.by[m]+g.by[m]); });
+      Object.keys(g.parc).forEach(function(n){ A.parc[n]=r2((A.parc[n]||0)+g.parc[n]); });
+      if(s.canal==="whats"){ A.whats=r2(A.whats+g.got); A.nWhats++; } else A.loja=r2(A.loja+g.got);
+      if(s.back.length) A.trocas++;
+      s.out.forEach(function(l){ if(l.ns){ A.ns.push({l:l, s:s}); A.nsN+=l.ns; } });
+      if(s.t.disc){ A.discN++; A.discV=r2(A.discV+s.t.disc); }
+      var e=S[s.seller] || (S[s.seller]={nome:s.seller, n:0, v:0, pecas:0, vale:0, tr:0});
+      e.n++; e.v=r2(e.v+g.got); e.pecas+=pcs; e.vale=r2(e.vale+g.vale); if(s.back.length) e.tr++;
+      s.out.forEach(function(l){
+        var p=bySku(l.sku), nome=(p && p.nome) || l.label, vr=(p && p.nome && l.label.indexOf(p.nome)===0 ? l.label.slice(p.nome.length).trim() : "") || "único";
+        var m=M[nome] || (M[nome]={nome:nome, n:0, v:0, vars:{}});
+        m.n+=l.qty; m.v=r2(m.v+l.price*l.qty); m.vars[vr]=(m.vars[vr]||0)+l.qty;
+      });
+    }); });
+    A.pieces=Object.keys(M).map(function(x){ return M[x]; }).sort(function(x,y){ return y.n-x.n || x.nome.localeCompare(y.nome); });
+    A.rank=Object.keys(S).map(function(x){ return S[x]; }).sort(function(x,y){ return y.v-x.v || x.nome.localeCompare(y.nome); });
+    return A;
+  }
+  function rankHTML(A){
+    return A.rank.length ? A.rank.map(function(e,i){
+      return '<div class="kv-row"><span class="rk"><span class="pos">'+(i+1)+'º</span><span>'+esc(e.nome)+'<span class="sub">'+plural(e.n,"venda","vendas")+' · '+plural(e.pecas,"peça","peças")+(e.tr ? ' · '+plural(e.tr,"troca","trocas") : '')+(e.vale ? ' · '+brl(e.vale)+' pagos com vale' : '')+'</span></span></span><b>'+brl(e.v)+'</b></div>';
+    }).join("") : '<p class="none">Nenhuma venda neste período.</p>';
+  }
+  function piecesHTML(A, max){
+    return A.pieces.length ? A.pieces.slice(0, max).map(function(m,i){
+      var vs=Object.keys(m.vars).sort(function(x,y){ return m.vars[y]-m.vars[x] || x.localeCompare(y); }).map(function(v){ return v+" ("+m.vars[v]+")"; }).join(" · ");
+      return '<div class="kv-row"><span class="rk"><span class="pos">'+(i+1)+'º</span><span>'+esc(m.nome)+'<span class="sub">'+esc(vs)+'</span></span></span><b>'+plural(m.n,"peça","peças")+'<span class="sub">'+brl(m.v)+'</span></b></div>';
+    }).join("") : '<p class="none">Nenhuma peça vendida neste período.</p>';
+  }
+  function renderPecas(){
+    var P=UI.pc || (UI.pc=newPeriod()); renderPeriod("pc", P);
+    $("pc-list").innerHTML = piecesHTML(periodAgg(P), 30);
+  }
+  function row(a, b, neg){ return '<div class="kv-row"><span>'+esc(a)+'</span><b class="'+(neg?"neg":"")+'">'+esc(b)+'</b></div>'; }
+  function renderRank(){
+    var P=UI.rk || (UI.rk=newPeriod()); renderPeriod("rk", P);
+    var A=periodAgg(P);
+    $("rk-list").innerHTML = rankHTML(A);
+    $("rk-note").textContent = A.n ? "Loja inteira: "+brl(A.fat)+" · "+plural(A.n,"venda","vendas") : "";
+  }
+  function renderToday(){
+    var t=d0(Date.now()), A=periodAgg({from:t, to:t}), s=DB.site;
+    $("td-date").textContent = fd(t);
+    $("td-loja").textContent = brl(A.fat);
+    $("td-loja-sub").textContent = plural(A.n,"venda","vendas")+(A.nWhats ? " · WhatsApp "+brl(A.whats) : "")+" · atualiza a cada venda";
+    if(s && s.day===iso(t)){
+      $("td-site").textContent = brl(s.paid);
+      $("td-site-sub").textContent = plural(s.n,"pedido pago","pedidos pagos")+(s.nPend ? " · "+s.nPend+" aguardando pagamento" : "")+" · atualizado às "+ft(s.at);
+    } else { $("td-site").textContent = "—"; $("td-site-sub").textContent = "Ainda sem número de hoje."; }
+  }
+  function renderAdminPeriod(){
+    var P=UI.ap || (UI.ap=newPeriod()); renderPeriod("ap", P);
+    var A=periodAgg(P);
+    $("ap-fat").textContent = brl(A.fat);
+    $("ap-sub").textContent = plural(A.n,"venda","vendas")+" · "+plural(A.pecas,"peça","peças")+(A.n ? " · ticket médio "+brl(r2(A.fat/A.n)) : "");
+    var pay = row("Pix", brl(A.by.pix)) + row("Débito", brl(A.by.debito)) + row("Crédito", brl(A.by.credito));
+    Object.keys(A.parc).sort(function(x,y){ return x-y; }).forEach(function(n){ pay += row("  · crédito em "+n+"x", brl(A.parc[n])); });
+    pay += row("Dinheiro", brl(A.by.dinheiro)) + row("Link de pagamento", brl(A.by.link));
+    if(A.vale) pay += row("Pago com vale-presente (não entra no faturamento)", brl(A.vale));
+    $("ap-pay").innerHTML = pay;
+    $("ap-canal").innerHTML = row("Loja", brl(A.loja)) + row("WhatsApp · "+plural(A.nWhats,"venda","vendas"), brl(A.whats));
+    $("ap-rank").innerHTML = rankHTML(A);
+    $("ap-pecas").innerHTML = piecesHTML(A, 10);
+    $("ap-extra").innerHTML = row("Trocas", String(A.trocas)) + row("Descontos · "+A.discN, A.discV ? "− "+brl(A.discV) : brl(0), !!A.discV) +
+      row("Vendas canceladas · "+A.canc, brl(A.cancV), !!A.canc) + row("Vale-presente vendido", brl(A.vpSold));
+    A.ns.sort(function(x,y){ return y.s.ts-x.s.ts; });
+    $("ns-n").textContent = A.nsN ? plural(A.nsN,"peça","peças") : "";
+    $("ad-ns").innerHTML = A.ns.length ? A.ns.map(function(x){
+      return '<div class="kv-row"><span>'+esc(x.l.label)+'<span class="sub" style="display:block">cód. '+esc(x.l.sku)+' · venda nº '+x.s.n+' · '+fdt(x.s.ts)+' · liberou '+esc(x.l.nsBy)+'</span></span><b>'+plural(x.l.ns,"peça","peças")+'</b></div>';
+    }).join("") : '<p class="none">Nenhuma peça vendida sem estoque neste período.</p>';
+  }
+  bindPeriod("rk", function(){ return UI.rk || (UI.rk=newPeriod()); }, renderRank);
+  bindPeriod("pc", function(){ return UI.pc || (UI.pc=newPeriod()); }, renderPecas);
+  bindPeriod("ap", function(){ return UI.ap || (UI.ap=newPeriod()); }, renderAdminPeriod);
+
+  function expected(st, id){ return id==="dinheiro" ? st.drawer : st.by[id]; }
+  function diffText(diffs){
+    return CONF.filter(function(c){ return diffs && diffs[c.id]; }).map(function(c){ var d=diffs[c.id]; return c.nome+(d>0?" sobra ":" falta ")+brl(Math.abs(d)); }).join(" · ");
+  }
+  // O que o Denis precisa ver de um caixa. Vai no relatório do fechamento e na retaguarda.
+  function flagsOf(k, st){
+    var F=[];
+    if(k.expFloat!==null && k.expFloat!==undefined && r2(k.float-k.expFloat)!==0){
+      var od=r2(k.float-k.expFloat);
+      F.push({txt:"Abertura com diferença · abriu com "+brl(k.float)+", tinha ficado "+brl(k.expFloat), val:(od>0?"sobra ":"falta ")+brl(Math.abs(od)), neg:true});
+    }
+    if(k.openNote) F.push({txt:"Abertura: o dinheiro não batia · sistema "+brl(k.float)+", contou "+brl(k.openNote.counted), val:(k.openNote.counted>k.float?"sobra ":"falta ")+brl(Math.abs(r2(k.openNote.counted-k.float))), neg:true});
+    k.sales.forEach(function(s){ if(s.canceled) return; s.out.forEach(function(l){ if(l.ns) F.push({txt:"Vendida sem estoque · "+l.label+" · cód. "+l.sku+" · nº "+s.n+" · liberou "+l.nsBy, val:plural(l.ns,"peça","peças"), neg:true}); }); });
+    st.discs.forEach(function(s){ F.push({txt:"Desconto · nº "+s.n+" · "+s.seller+" · "+s.disc.why, val:"− "+brl(s.t.disc), neg:true}); });
+    st.refunds.forEach(function(s){ F.push({txt:"Dinheiro devolvido (defeito) · nº "+s.n+" · "+MNAME[s.refund.m], val:"− "+brl(s.refund.v), neg:true}); });
+    k.sales.forEach(function(s){
+      if(s.canceled) return;
+      s.vps.forEach(function(v){ F.push({txt:"Vale-presente vendido · "+v.code+" · nº "+s.n, val:brl(v.v)}); });
+      s.pays.forEach(function(p){ if(p.m==="vale") F.push({txt:"Vale-presente usado · "+p.code+" · nº "+s.n, val:brl(p.v)}); });
+    });
+    st.canc.forEach(function(s){ F.push({txt:"Venda cancelada · nº "+s.n+" · "+s.seller+" · "+s.canceled.why+" · por "+(s.canceled.by||"caixa")+" às "+ft(s.canceled.at), val:brl(Math.max(s.t.due,0)), neg:true}); });
+    if(k.tries.length){ var l=k.tries[k.tries.length-1]; F.push({txt:"Tentou fechar com diferença · "+plural(k.tries.length,"vez","vezes")+" · última às "+ft(l.at), val:diffText(l.diffs), neg:true}); }
+    if(k.closed && k.closed.forced) F.push({txt:"Fechado pela retaguarda com diferença · "+k.closed.forced.why, val:diffText(k.closed.forced.diffs), neg:true});
+    return F;
+  }
+
+  /* ---------- busca ---------- */
+  function search(q, max){
+    var t = norm(q).split(/\s+/).filter(Boolean);
+    if(!t.length) return [];
+    var hits = CATALOG.filter(function(p){ return t.every(function(w){ return p.k.indexOf(w)>=0; }); });
+    hits.sort(function(a,b){ return (b.sku.indexOf(t[0])===0) - (a.sku.indexOf(t[0])===0); });
+    return hits.slice(0, max||8);
+  }
+  function resHTML(list, attr){
+    return list.map(function(p){
+      return '<button type="button" class="res" '+attr+'="'+esc(p.sku)+'"><span><b>'+esc(p.label)+'</b><span class="sub" style="display:block">cód. '+esc(p.sku)+(attr==="data-add" ? ' · estoque '+Math.max(stockOf(p.sku),0) : '')+'</span></span><span class="price">'+brl(p.preco)+'</span></button>';
+    }).join("");
+  }
+  function renderResults(){
+    var q = $("q").value.trim(), box = $("results");
+    if(!q){ box.innerHTML=""; return; }
+    var hits = search(q);
+    box.innerHTML = hits.length ? resHTML(hits,"data-add") : '<p class="none">Não achei essa peça.</p>';
+  }
+  function renderBResults(){
+    var q = $("bq").value.trim(), box = $("bresults");
+    if(!q){ box.innerHTML=""; return; }
+    var hits = search(q, 6);
+    box.innerHTML = hits.length ? resHTML(hits,"data-badd") : '<p class="none">Não achei essa peça.</p>';
+  }
+
+  /* ---------- carrinho ---------- */
+  function changed(){ var c=UI.cart; c.pays=[]; hideErr(); renderSell(); }
+  function addOut(p, rel){
+    var c=UI.cart, ex=c.out.filter(function(it){ return it.p.sku===p.sku; })[0];
+    if(rel && ex) ex.rel=rel;
+    if(!rel && !(ex && ex.rel) && (ex ? ex.qty : 0)+1 > stockOf(p.sku)){ UI.ns=p.sku; renderNs(); $("ns-pw").focus(); return; }
+    if(ex) ex.qty++; else c.out.push({id:UI.uid++, p:p, qty:1, rel:rel||null});
+    UI.ns=null; renderNs(); changed();
+  }
+  function renderNs(){
+    var p=UI.ns && bySku(UI.ns); $("ns-box").hidden=!p; $("ns-err").hidden=true;
+    if(!p){ $("ns-pw").value=""; return; }
+    $("ns-t").textContent = p.label+": sem estoque na Loja (o sistema tem "+Math.max(stockOf(p.sku),0)+").";
+  }
+  $("ns-no").addEventListener("click", function(){ UI.ns=null; renderNs(); $("q").focus(); });
+  function nsOk(){
+    var p=UI.ns && bySku(UI.ns), m=managerBy($("ns-pw").value), er=$("ns-err"); if(!p) return;
+    if(!m){ er.textContent="Senha errada. Só a retaguarda libera."; er.hidden=false; return; }
+    addOut(p, {by:m.nome}); $("q").focus();
+  }
+  $("ns-ok").addEventListener("click", nsOk);
+  $("ns-pw").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); nsOk(); } });
+  function renderOut(){
+    var c=UI.cart, until=fd(plus3m(Date.now()));
+    $("out").innerHTML = c.out.map(function(it){
+      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(it.p.label)+'<span class="sub">cód. '+esc(it.p.sku)+' · '+brl(it.p.preco)+'</span>'+(it.rel ? '<span><span class="pill warn">liberada sem estoque · '+esc(it.rel.by)+'</span></span>' : '')+'</div>'+
+        '<div class="it-r"><div class="qty"><button type="button" data-q="-1" data-id="'+it.id+'" aria-label="Tirar uma">−</button><span>'+it.qty+'</span>'+
+        '<button type="button" data-q="1" data-id="'+it.id+'" aria-label="Pôr mais uma">+</button></div><span class="price">'+brl(r2(it.p.preco*it.qty))+'</span></div></div></div>';
+    }).join("") + c.vps.map(function(v){
+      return '<div class="it"><div class="it-main"><div class="it-name">Vale-presente<span class="sub">vale até '+until+'</span></div>'+
+        '<div class="it-r"><span class="price">'+brl(v.v)+'</span><button type="button" class="x" data-vx="'+v.id+'" aria-label="Tirar o vale-presente">×</button></div></div></div>';
+    }).join("");
+  }
+  function renderBack(){
+    var c=UI.cart, t=totals(c);
+    $("back-open").hidden = c.backOpen;
+    $("back-body").hidden = !c.backOpen;
+    document.querySelectorAll("#back-mode button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.m===c.backMode)); });
+    $("back-hint").textContent = c.backMode==="troca" ? "A peça volta para o estoque da Loja pelo preço da loja." : "A peça com defeito não volta para o estoque. A cliente leva outra peça de valor igual ou maior.";
+    $("back").innerHTML = c.back.map(function(b){
+      var chips = b.kind==="troca" ? '<div class="chips" role="group" aria-label="Motivo">'+REASONS.map(function(r){ return '<button type="button" class="chip" data-reason="'+esc(r)+'" data-id="'+b.id+'" aria-pressed="'+(b.reason===r)+'">'+esc(r)+'</button>'; }).join("")+'</div>' : "";
+      var tag = b.kind==="defeito" ? '<span class="pill warn">defeito · não volta ao estoque</span>' : '<span class="pill ok">troca · volta ao estoque</span>';
+      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(b.label)+'<span class="sub">cód. '+esc(b.sku)+'</span></div>'+
+        '<div class="it-r"><span class="price neg">− '+brl(b.value)+'</span><button type="button" class="x" data-bx="'+b.id+'" aria-label="Tirar esta peça">×</button></div></div>'+
+        chips+'<div class="tags">'+tag+'</div></div>';
+    }).join("");
+  }
+  function lowMsg(c, t){
+    return c.vales.length ? "O vale-presente tem que ser usado inteiro. Escolha mais "+brl(-t.due)+" em peças."
+      : "A troca tem que ser de valor igual ou maior. Escolha mais "+brl(-t.due)+" em peças.";
+  }
+  function renderVales(){
+    $("vales").innerHTML = UI.cart.vales.map(function(v){
+      return '<div class="payrow"><span class="nm">'+esc(v.code)+'<span class="sub" style="display:block;font-weight:400">vale até '+fd(v.until)+'</span></span><b class="price">Crédito '+brl(v.saldo)+'</b>'+
+        '<button type="button" class="x" data-valx="'+esc(v.code)+'" aria-label="Tirar este vale">×</button></div>';
+    }).join("");
+  }
+  function renderSum(){
+    var c=UI.cart, t=totals(c), rows="";
+    rows += '<div class="kv-row"><span>Compra'+(t.nOut?" · "+plural(t.nOut,"peça","peças"):"")+'</span><b>'+brl(t.out)+'</b></div>';
+    if(t.vp) rows += '<div class="kv-row"><span>Vale-presente</span><b>'+brl(t.vp)+'</b></div>';
+    if(t.frete) rows += '<div class="kv-row"><span>Frete</span><b>'+brl(t.frete)+'</b></div>';
+    if(c.back.length) rows += '<div class="kv-row"><span>'+(t.hasDef && c.back.length===1 ? "Defeito" : "Troca")+' · '+plural(c.back.length,"peça","peças")+'</span><b class="neg">− '+brl(t.back)+'</b></div>';
+    if(t.disc) rows += '<div class="kv-row"><span>Desconto · '+esc(c.disc.why)+'</span><b class="neg">− '+brl(t.disc)+'</b></div>';
+    c.vales.forEach(function(v){ rows += '<div class="kv-row"><span>Crédito do vale '+esc(v.code)+'</span><b class="neg">− '+brl(v.saldo)+'</b></div>'; });
+    $("sum").innerHTML = rows;
+    var lbl=$("due-lbl"), n=$("due");
+    n.classList.toggle("back", t.due<0);
+    if(t.due<0){ lbl.textContent = c.vales.length ? "Sobra no vale" : "Falta em peças"; n.textContent=brl(-t.due); }
+    else { lbl.textContent = c.vales.length ? "Falta pagar" : "Total"; n.textContent=brl(t.due); }
+    var over=$("over");
+    if(t.due<0){
+      over.innerHTML = '<div class="box warn"><p class="t">'+lowMsg(c, t)+'</p></div>'; over.hidden=false;
+    } else { over.hidden=true; over.innerHTML=""; }
+    $("disc-open").textContent = c.disc ? "Mudar o desconto" : "Desconto";
+    $("disc-open").hidden = !$("disc-box").hidden;
+    var has = c.out.length || c.vps.length || c.back.length;
+    $("pay-box").hidden = !!has && !(t.due>0);
+    $("finish").textContent = c.back.length ? "Finalizar troca" : "Finalizar venda";
+  }
+  function renderSellers(){
+    var c=UI.cart;
+    $("sellers").innerHTML = sellers().map(function(x){ return '<button type="button" class="chip" data-v="'+esc(x)+'" aria-pressed="'+(c.seller===x)+'">'+esc(x)+'</button>'; }).join("");
+    document.querySelectorAll("#canal button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.c===c.canal)); });
+    $("frete-box").hidden = c.canal!=="whats";
+  }
+  function renderPays(){
+    var c=UI.cart, t=totals(c), rest=r2(t.due-t.paid);
+    $("paybtns").innerHTML = METHODS.filter(function(m){ return m.id!=="link" || c.canal==="whats"; }).map(function(m){ return '<button type="button" class="pay" data-m="'+m.id+'">'+m.nome+'</button>'; }).join("");
+    $("pays").innerHTML = c.pays.map(function(p){
+      var extra = p.m==="credito" ? '<select data-parc="'+p.id+'" aria-label="Parcelas">'+[1,2,3,4,5,6].map(function(k){ return '<option value="'+k+'"'+(p.parc===k?" selected":"")+'>'+k+'x</option>'; }).join("")+'</select>' : "";
+      var nm = p.m==="vale" ? "Vale "+esc(p.code) : MNAME[p.m];
+      var inp = p.m==="vale" ? '<b class="price">'+brl(p.v)+'</b>' : '<input class="field" type="text" inputmode="decimal" value="'+num(p.v)+'" data-pv="'+p.id+'" aria-label="Valor em '+MNAME[p.m]+'">';
+      return '<div class="payrow"><span class="nm">'+nm+'</span>'+extra+inp+'<button type="button" class="x" data-px="'+p.id+'" aria-label="Tirar este pagamento">×</button></div>';
+    }).join("");
+    var st=$("pay-status");
+    if(!c.pays.length){ st.hidden=true; }
+    else {
+      st.hidden=false;
+      if(rest>0){ st.className="verdict wait"; st.textContent="Falta "+brl(rest); }
+      else if(t.troco>0 && t.cash>=t.troco){ st.className="verdict ok"; st.textContent="Troco "+brl(t.troco); }
+      else if(t.troco>0){ st.className="verdict no"; st.textContent="Passou "+brl(t.troco)+" do total. Acerte os valores."; }
+      else { st.className="verdict ok"; st.textContent="Pagamento completo"; }
+    }
+  }
+  function renderSell(){ renderOut(); renderBack(); renderSum(); renderSellers(); renderVales(); renderPays(); }
+
+  function showErr(m){ var e=$("err"); e.textContent=m; e.hidden=false; }
+  function hideErr(){ $("err").hidden=true; }
+
+  /* ---------- eventos: vender ---------- */
+  $("q").addEventListener("input", renderResults);
+  $("q").addEventListener("keydown", function(e){
+    if(e.key!=="Enter") return;
+    var v=$("q").value.trim(), hits = search(v);
+    var exact = hits.filter(function(p){ return p.sku===v; })[0] || (hits.length===1 ? hits[0] : null);
+    if(exact){ e.preventDefault(); addOut(exact); $("q").value=""; renderResults(); }
+  });
+  $("results").addEventListener("click", function(e){
+    var b=e.target.closest("[data-add]"); if(!b) return;
+    addOut(bySku(b.dataset.add)); $("q").value=""; renderResults(); $("q").focus();
+  });
+  $("out").addEventListener("click", function(e){
+    var c=UI.cart, b=e.target.closest("[data-q]"), v=e.target.closest("[data-vx]");
+    if(v){ c.vps=c.vps.filter(function(x){ return x.id!==+v.dataset.vx; }); changed(); return; }
+    if(!b) return;
+    var it=c.out.filter(function(x){ return x.id===+b.dataset.id; })[0]; if(!it) return;
+    if(+b.dataset.q>0){ addOut(it.p); return; }
+    it.qty -= 1; if(it.qty<=0) c.out = c.out.filter(function(x){ return x!==it; });
+    changed();
+  });
+  $("vp-open").addEventListener("click", function(){ $("vp-box").hidden=!$("vp-box").hidden; if(!$("vp-box").hidden) $("vp-v").focus(); });
+  $("vp-ok").addEventListener("click", function(){
+    var v=money($("vp-v").value);
+    if(v===null || v<=0){ showErr("Digite o valor do vale-presente."); return; }
+    UI.cart.vps.push({id:UI.uid++, v:v}); $("vp-v").value=""; $("vp-box").hidden=true; changed();
+  });
+
+  $("back-open").addEventListener("click", function(){ UI.cart.backOpen=true; renderSell(); $("bq").focus(); });
+  $("back-close").addEventListener("click", function(){ var c=UI.cart; c.backOpen=false; c.back=[]; $("bq").value=""; renderBResults(); changed(); });
+  $("back-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; UI.cart.backMode=b.dataset.m; renderSell(); $("bq").focus(); });
+  $("bq").addEventListener("input", renderBResults);
+  $("bresults").addEventListener("click", function(e){
+    var b=e.target.closest("[data-badd]"); if(!b) return;
+    var p=bySku(b.dataset.badd), c=UI.cart, kind=c.backMode; $("bq").value=""; renderBResults();
+    c.back.push({id:UI.uid++, sku:p.sku, label:p.label, value:p.preco, kind:kind, reason:kind==="defeito"?"Defeito":null});
+    changed();
+  });
+  $("back").addEventListener("click", function(e){
+    var c=UI.cart, t=e.target, b;
+    if((b=t.closest("[data-reason]"))){ c.back.filter(function(x){ return x.id===+b.dataset.id; })[0].reason=b.dataset.reason; hideErr(); renderSell(); return; }
+    if((b=t.closest("[data-bx]"))){ c.back=c.back.filter(function(x){ return x.id!==+b.dataset.bx; }); changed(); }
+  });
+
+  $("disc-open").addEventListener("click", function(){ $("disc-box").hidden=false; $("disc-open").hidden=true; $("disc-v").focus(); });
+  $("disc-ok").addEventListener("click", function(){
+    var v=money($("disc-v").value), w=$("disc-why").value.trim(), t=totals(UI.cart), max=r2(t.out*DISC_MAX);
+    if(v===null || v<=0){ showErr("Digite o valor do desconto."); return; }
+    if(v>max){ showErr("Esse desconto não pode. Fale com a retaguarda."); return; }
+    if(!w){ showErr("Escreva o motivo do desconto."); return; }
+    if(!okPw(UI.user, $("disc-pw").value)){ showErr("Senha errada. O desconto só entra com a sua senha."); return; }
+    UI.cart.disc={v:v, why:w}; $("disc-pw").value=""; $("disc-box").hidden=true; changed();
+  });
+  $("disc-off").addEventListener("click", function(){ UI.cart.disc=null; $("disc-v").value=""; $("disc-why").value=""; $("disc-pw").value=""; $("disc-box").hidden=true; changed(); });
+
+  $("sellers").addEventListener("click", function(e){
+    var b=e.target.closest("button"); if(!b) return; var c=UI.cart, was=c.canal;
+    c.seller=b.dataset.v; c.canal = c.seller===WHATS_SELLER ? "whats" : (was==="whats" && c.seller!==WHATS_SELLER ? "loja" : was);
+    if(c.canal!==was){ c.pays=[]; } hideErr(); renderSell();
+  });
+  $("canal").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; UI.cart.canal=b.dataset.c; changed(); });
+  $("frete").addEventListener("change", function(){ var v=money($("frete").value); UI.cart.frete = v===null ? 0 : v; changed(); });
+
+  $("paybtns").addEventListener("click", function(e){
+    var b=e.target.closest("button"); if(!b) return;
+    var c=UI.cart, t=totals(c), rest=r2(t.due-t.paid);
+    if(!(t.due>0)){ showErr("Escolha a peça primeiro."); return; }
+    if(rest<=0){ showErr("O pagamento já está completo."); return; }
+    c.pays.push({id:UI.uid++, m:b.dataset.m, v:rest, parc:1}); hideErr(); renderPays();
+  });
+  function useVale(){
+    var c=UI.cart, code=$("vale-code").value.trim().toUpperCase().replace(/\s+/g,"");
+    if(!code){ showErr("Digite o código do vale-presente."); return; }
+    if(code.indexOf("VP-")!==0) code="VP-"+code.replace(/^VP/,"");
+    var v=findVale(code);
+    if(!v){ showErr("Não achei esse vale-presente. Confira o código."); return; }
+    if(v.canceled){ showErr("Esse vale-presente foi cancelado."); return; }
+    if(v.saldo<=0){ showErr("Esse vale-presente já foi usado."); return; }
+    if(v.until && Date.now()>v.until){ showErr("Esse vale-presente venceu em "+fd(v.until)+"."); return; }
+    if(c.vales.some(function(x){ return x.code===code; })){ showErr("Esse vale já está nesta venda."); return; }
+    c.vales.push({code:code, saldo:v.saldo, until:v.until});
+    $("vale-code").value=""; changed();
+  }
+  $("vales").addEventListener("click", function(e){ var b=e.target.closest("[data-valx]"); if(!b) return; UI.cart.vales=UI.cart.vales.filter(function(x){ return x.code!==b.dataset.valx; }); changed(); });
+  $("vale-ok").addEventListener("click", useVale);
+  $("vale-code").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); useVale(); } });
+  $("pays").addEventListener("click", function(e){ var b=e.target.closest("[data-px]"); if(!b) return; UI.cart.pays=UI.cart.pays.filter(function(p){ return p.id!==+b.dataset.px; }); hideErr(); renderPays(); });
+  $("pays").addEventListener("change", function(e){
+    var c=UI.cart, t=e.target, p;
+    if(t.dataset.pv){ p=c.pays.filter(function(x){ return x.id===+t.dataset.pv; })[0]; var v=money(t.value); if(v!==null && v>0) p.v=v; renderPays(); }
+    if(t.dataset.parc){ p=c.pays.filter(function(x){ return x.id===+t.dataset.parc; })[0]; p.parc=+t.value; }
+  });
+
+  $("finish").addEventListener("click", function(){
+    var k=curCx(), c=UI.cart, t=totals(c);
+    if(!k){ showErr("O caixa está fechado. Abra o caixa antes de vender."); return; }
+    if(!c.out.length && !c.back.length && !c.vps.length){ showErr("Escolha a peça."); return; }
+    var old=c.vales.filter(function(x){ var v=findVale(x.code); return !v || v.canceled || v.saldo!==x.saldo; })[0];
+    if(old){ showErr("O vale "+old.code+" mudou depois que foi digitado. Tire e digite de novo."); return; }
+    if(c.back.some(function(b){ return !b.reason; })){ showErr("Marque o motivo da troca."); return; }
+    if(t.due<0){ showErr(lowMsg(c, t)); return; }
+    if(!c.seller){ showErr("Escolha a vendedora."); return; }
+    if(t.due>0){
+      if(t.paid<t.due){ showErr(c.pays.length ? "Falta receber "+brl(r2(t.due-t.paid))+"." : "Escolha a forma de pagamento."); return; }
+      if(t.troco>0 && t.cash<t.troco){ showErr("O valor passou do total. Acerte o pagamento."); return; }
+    }
+    var now=Date.now(), valesChanged=false;
+    var sale = {n:nextSaleN(), ts:now, at:ft(now), seller:c.seller, by:UI.user.nome, canal:c.canal,
+      out:c.out.map(line),
+      vps:c.vps.map(function(v){ return {code:valeCode(), v:v.v, until:plus3m(now)}; }), frete:t.frete,
+      back:c.back.map(function(b){ return {sku:b.sku,label:b.label,value:b.value,kind:b.kind,reason:b.reason}; }),
+      disc:c.disc, pays:c.vales.map(function(x){ return {m:"vale", v:x.saldo, code:x.code}; }).concat(t.due>0 ? c.pays.map(function(p){ return {m:p.m,v:p.v,parc:p.parc||1}; }) : []),
+      troco:t.due>0 ? t.troco : 0, refund:null,
+      t:{out:t.out,vp:t.vp,frete:t.frete,back:t.back,disc:t.disc,due:t.gross,vale:t.vale}, canceled:null};
+    sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); valesChanged=true; } } });
+    sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, until:v.until}); valesChanged=true; });
+    k.sales.unshift(sale); save("cx-"+k.id); if(valesChanged) save("vales");
+    UI.last=sale; UI.cart=newCart(); UI.ns=null; UI.printNow=true; renderNs();
+    ["q","bq","disc-v","disc-why","disc-pw","frete","vp-v","vale-code"].forEach(function(i){ $(i).value=""; });
+    $("disc-box").hidden=true; $("vp-box").hidden=true;
+    renderResults(); renderBResults(); hideErr(); go("done");
+  });
+
+  /* ---------- cupom ---------- */
+  function cupomHTML(s){
+    var h = '<img src="'+LOGO+'" alt="Use Sôffi"><p class="c">Loja · Embu das Artes</p><p class="c">'+fd(s.ts)+' '+esc(s.at)+'</p><hr>'+
+      '<p class="r"><span>Venda nº</span><span class="b">'+s.n+'</span></p><p class="r"><span>Vendedora</span><span>'+esc(s.seller)+'</span></p>'+
+      (s.canal==="whats" ? '<p class="r"><span>Venda</span><span>WhatsApp</span></p>' : '')+'<hr>';
+    if(s.out.length || s.vps.length){ h += '<p class="b">COMPRA</p>' + s.out.map(function(l){ return '<p class="r"><span>'+l.qty+'x '+esc(l.label)+'</span><span>'+num(r2(l.price*l.qty))+'</span></p>'; }).join("") +
+      s.vps.map(function(v){ return '<p class="r"><span>Vale-presente</span><span>'+num(v.v)+'</span></p>'; }).join(""); }
+    if(s.frete){ h += '<p class="r"><span>Frete</span><span>'+num(s.frete)+'</span></p>'; }
+    if(s.back.length){ h += '<p class="b">TROCA</p>' + s.back.map(function(b){ return '<p class="r"><span>1x '+esc(b.label)+(b.kind==="defeito"?" (defeito)":"")+'</span><span>-'+num(b.value)+'</span></p>'; }).join(""); }
+    if(s.t.disc){ h += '<p class="r"><span>Desconto</span><span>-'+num(s.t.disc)+'</span></p>'; }
+    h += '<hr><p class="r b"><span>'+(s.refund ? "DEVOLVIDO À CLIENTE" : "TOTAL")+'</span><span>'+num(Math.abs(s.t.due))+'</span></p>';
+    if(s.refund){ h += '<p class="r"><span>'+MNAME[s.refund.m]+'</span><span>'+num(s.refund.v)+'</span></p>'; }
+    s.pays.forEach(function(p){ h += '<p class="r"><span>'+(p.m==="vale" ? "Vale "+esc(p.code) : MNAME[p.m]+(p.m==="credito" ? " "+p.parc+"x" : ""))+'</span><span>'+num(p.v)+'</span></p>'; });
+    if(s.troco){ h += '<p class="r"><span>Troco</span><span>'+num(s.troco)+'</span></p>'; }
+    s.vps.forEach(function(v){ h += '<div class="vale"><p class="b">VALE-PRESENTE '+esc(v.code)+'</p><p class="b">'+brl(v.v)+'</p><p>vale até '+fd(v.until)+'</p></div>'; });
+    h += '<hr><p class="c">Obrigada pela preferência</p>';
+    return h;
+  }
+  function renderDone(){
+    var s=UI.last; if(!s){ go("sell"); return; }
+    var kind = s.back.length ? (s.refund && !s.out.length ? "Devolução" : "Troca") : "Venda";
+    $("done-msg").textContent = kind+" nº "+s.n+" finalizada." + (s.refund ? " Devolva "+brl(s.refund.v)+" à cliente ("+MNAME[s.refund.m]+")." : (s.troco ? " Troco "+brl(s.troco)+"." : "")) + (s.vps.length ? " Entregue o vale-presente: o código está no cupom." : "");
+    $("cupom").innerHTML = cupomHTML(s);
+    $("print").hidden = !CAN_PRINT; $("print-note").hidden = CAN_PRINT;
+    if(CAN_PRINT && UI.printNow){ UI.printNow=false; setTimeout(function(){ try{ window.print(); }catch(e){} }, 60); }
+  }
+  $("print").addEventListener("click", function(){ try{ window.print(); }catch(e){} });
+  $("again").addEventListener("click", function(){ go("sell"); $("q").focus(); });
+
+  /* ---------- hoje ---------- */
+  function payText(s){
+    if(s.refund) return "Devolvido "+brl(s.refund.v)+" · "+MNAME[s.refund.m];
+    if(s.t.due===0) return "Sem diferença";
+    return s.pays.map(function(p){ return brl(p.v)+" "+(p.m==="vale" ? "vale "+p.code : MNAME[p.m]+(p.m==="credito" ? " "+p.parc+"x" : "")); }).join(" + ") + (s.troco ? " · troco "+brl(s.troco) : "");
+  }
+  function renderDay(){
+    var k=curCx(); if(!k) return;
+    var ok = k.sales.filter(function(s){ return !s.canceled; }).length;
+    $("day-count").textContent = plural(ok,"venda","vendas");
+    $("day").innerHTML = k.sales.length ? k.sales.map(function(s){
+      var tags = (s.canal==="whats" ? '<span class="pill ink">WhatsApp</span>' : "") + (s.back.length ? '<span class="pill off">'+(s.back.some(function(b){return b.kind==="defeito";})?"Defeito":"Troca")+'</span>' : "") + (s.canceled ? '<span class="pill bad">Cancelada</span>' : "");
+      var h = '<li class="'+(s.canceled?"canc":"")+'"><div class="d1"><span class="cd">nº '+s.n+' · '+esc(s.at)+' · '+esc(s.seller)+'</span><span class="tags">'+tags+'</span></div>';
+      if(s.back.length) h += '<p class="ln"><span class="k">Voltou</span> '+s.back.map(function(b){ return esc(b.label)+" ("+brl(b.value)+")"; }).join(", ")+'</p>';
+      if(s.out.length) h += '<p class="ln"><span class="k">'+(s.back.length?"Saiu":"Compra")+'</span> '+s.out.map(function(l){ return (l.qty>1?l.qty+"x ":"")+esc(l.label)+" ("+brl(r2(l.price*l.qty))+")"; }).join(", ")+'</p>';
+      if(s.vps.length) h += '<p class="ln"><span class="k">Vale</span> '+s.vps.map(function(v){ return esc(v.code)+" ("+brl(v.v)+")"; }).join(", ")+'</p>';
+      if(s.frete) h += '<p class="ln"><span class="k">Frete</span> '+brl(s.frete)+'</p>';
+      if(s.t.disc) h += '<p class="ln"><span class="k">Desc.</span> '+brl(s.t.disc)+' · '+esc(s.disc.why)+'</p>';
+      h += '<p class="ln"><span class="k">Pagou</span> <b>'+esc(payText(s))+'</b></p>';
+      if(s.canceled) h += '<p class="ln"><span class="k">Motivo</span> '+esc(s.canceled.why)+'</p>';
+      else if(UI.askCancel===s.n) h += '<div class="box bad"><p class="t">Cancelar a venda nº '+s.n+'? As peças voltam para o estoque, o valor sai do caixa e o cancelamento aparece na retaguarda.</p><input class="field" type="text" id="cancel-why" placeholder="Motivo" autocomplete="off" aria-label="Motivo do cancelamento">'+
+        '<div class="btns"><button type="button" class="sm danger" data-cok="'+s.n+'">Cancelar a venda</button><button type="button" class="sm" data-cno="1">Voltar</button></div><p class="err" id="cancel-err" hidden></p></div>';
+      else h += '<button type="button" class="alt-link" data-cask="'+s.n+'">Cancelar esta venda</button>';
+      return h+'</li>';
+    }).join("") : '<li><p class="none">Nenhuma venda neste caixa ainda.</p></li>';
+  }
+  $("day").addEventListener("click", function(e){
+    var b, k=curCx(); if(!k) return;
+    if((b=e.target.closest("[data-cask]"))){ UI.askCancel=+b.dataset.cask; renderDay(); $("cancel-why").focus(); return; }
+    if(e.target.closest("[data-cno]")){ UI.askCancel=null; renderDay(); return; }
+    if((b=e.target.closest("[data-cok]"))){
+      var why=$("cancel-why").value.trim(), s=k.sales.filter(function(x){ return x.n===+b.dataset.cok; })[0], er=$("cancel-err"), vch=false;
+      if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
+      var used = s.vps.some(function(v){ var x=findVale(v.code); return x && x.saldo<x.v; });
+      if(used){ er.textContent="O vale-presente desta venda já foi usado. Não dá para cancelar."; er.hidden=false; return; }
+      s.vps.forEach(function(v){ var x=findVale(v.code); if(x){ x.saldo=0; x.canceled=true; vch=true; } });
+      s.pays.forEach(function(p){ if(p.m==="vale"){ var u=findVale(p.code); if(u){ u.saldo=r2(u.saldo+p.v); vch=true; } } });
+      s.canceled={why:why, at:Date.now(), by:UI.user.nome}; UI.askCancel=null;
+      save("cx-"+k.id); if(vch) save("vales"); renderDay(); $("tab-n").textContent=k.sales.length;
+    }
+  });
+
+  /* ---------- caixa ---------- */
+  function renderCash(){
+    var k=curCx(); if(!k) return;
+    var st=stats(k);
+    $("cash-info").textContent = cxName(k)+" · "+k.userNome+" · aberto em "+fdt(k.openAt)+" com "+brl(k.float)+" na gaveta";
+    $("moves").innerHTML = k.moves.map(function(m){ return '<div class="kv-row"><span>'+(m.t==="sangria"?"Sangria":"Suprimento")+' · '+ft(m.at)+' · '+esc(m.why)+'</span><b class="'+(m.t==="sangria"?"neg":"")+'">'+(m.t==="sangria"?"− ":"+ ")+brl(m.v)+'</b></div>'; }).join("");
+    $("fat").textContent = brl(st.fat);
+    $("fat-sub").textContent = plural(st.n,"venda","vendas")+" · "+plural(st.trocas,"troca","trocas");
+    $("fat-split").innerHTML = '<div class="kv-row"><span>Loja</span><b>'+brl(st.loja)+'</b></div><div class="kv-row"><span>WhatsApp · '+plural(st.nWhats,"venda","vendas")+'</span><b>'+brl(st.whats)+'</b></div>';
+    $("conf").innerHTML = CONF.map(function(c){
+      var exp=expected(st,c.id), raw=k.counted[c.id]||"", v=raw===""?null:money(raw), pill='<span class="pill off">falta conferir</span>';
+      if(v!==null){ var d=r2(v-exp); pill = d===0 ? '<span class="pill ok">bateu</span>' : '<span class="pill bad">'+(d>0?"sobra ":"falta ")+brl(Math.abs(d))+'</span>'; }
+      return '<div class="conf-row"><div class="nm">'+c.nome+'<span class="sub">sistema: '+brl(exp)+'</span></div>'+
+        '<input class="field" type="text" inputmode="decimal" placeholder="R$" value="'+esc(raw)+'" data-conf="'+c.id+'" id="conf-'+c.id+'" aria-label="Contado em '+c.nome+'">'+pill+'</div>';
+    }).join("");
+    if(!$("leave").value) $("leave").value = num(k.float);
+
+    $("trocas").innerHTML = st.lines.length ? st.lines.map(function(x){
+      var s=x.s;
+      return '<div class="tr"><p class="sub">nº '+s.n+' · '+esc(s.at)+' · '+esc(s.seller)+'</p>'+
+        '<p class="ln"><span class="k">Voltou</span> '+s.back.map(function(b){ return esc(b.label)+" · <b>"+brl(b.value)+"</b>"+(b.kind==="defeito"?' <span class="pill warn">defeito</span>':""); }).join(", ")+'</p>'+
+        (s.out.length ? '<p class="ln"><span class="k">Saiu</span> '+s.out.map(function(l){ return esc(l.label)+" · <b>"+brl(r2(l.price*l.qty))+"</b>"; }).join(", ")+'</p>' : "")+
+        '<p class="ln"><span class="k">Difer.</span> <b>'+(s.refund ? "devolvido "+brl(s.refund.v) : brl(x.got)+(x.got>0 ? " · entra no faturamento" : ""))+'</b></p></div>';
+    }).join("") : '<p class="none">Nenhuma troca neste caixa.</p>';
+    $("tr-sum").innerHTML = st.lines.length ?
+      '<div class="kv-row"><span>Peças que voltaram · '+st.backN+'</span><b>'+brl(st.backV)+'</b></div>'+
+      '<div class="kv-row"><span>Peças que saíram em troca · '+st.outN+'</span><b>'+brl(st.outV)+'</b></div>'+
+      '<div class="kv-row"><span>Diferença paga (já está no faturamento)</span><b>'+brl(st.diff)+'</b></div>'+
+      (st.defects ? '<div class="kv-row"><span>Com defeito (não voltam ao estoque)</span><b>'+st.defects+'</b></div>' : "") : "";
+
+    var msg=$("close-msg");
+    if(UI.cashFail){ msg.hidden=false; msg.className="verdict no"; msg.textContent="O caixa não fechou: "+diffText(UI.cashFail)+". Confira de novo: pode ser venda que não foi lançada, sangria esquecida ou valor digitado errado. O caixa continua aberto e a diferença fica marcada na retaguarda."; }
+    else if(UI.cashErr){ msg.hidden=false; msg.className="verdict wait"; msg.textContent=UI.cashErr; }
+    else msg.hidden=true;
+  }
+  $("conf").addEventListener("change", function(e){
+    var t=e.target, k=curCx(); if(!t.dataset.conf || !k) return;
+    k.counted[t.dataset.conf]=t.value.trim(); UI.cashErr=null; UI.cashFail=null; save("cx-"+k.id); renderCash();
+  });
+  $("close-cash").addEventListener("click", function(){
+    var k=curCx(); if(!k) return;
+    var st=stats(k);
+    var miss = CONF.filter(function(c){ var raw=k.counted[c.id]; return raw===undefined || raw==="" || money(raw)===null; });
+    UI.cashFail=null;
+    if(miss.length){ UI.cashErr="Falta conferir: "+miss.map(function(c){ return c.nome; }).join(", ")+"."; renderCash(); return; }
+    var diffs={}, any=false, counted={};
+    CONF.forEach(function(c){ counted[c.id]=money(k.counted[c.id]); var d=r2(counted[c.id]-expected(st,c.id)); if(d!==0){ diffs[c.id]=d; any=true; } });
+    if(any){
+      k.tries.push({at:Date.now(), by:UI.user.nome, diffs:diffs, counted:counted});
+      save("cx-"+k.id); UI.cashErr=null; UI.cashFail=diffs; renderCash(); return;
+    }
+    var leave=money($("leave").value);
+    if(leave===null){ UI.cashErr="Digite quanto fica na gaveta para o próximo caixa."; renderCash(); return; }
+    if(leave>counted.dinheiro){ UI.cashErr="Não dá para deixar mais do que tem na gaveta ("+brl(counted.dinheiro)+")."; renderCash(); return; }
+    k.status="fechado";
+    k.closed={at:Date.now(), by:UI.user.nome, counted:counted, leave:leave, withdraw:r2(counted.dinheiro-leave), forced:null};
+    save("cx-"+k.id);
+    UI.cashErr=null; UI.cart=newCart(); UI.last=null; $("leave").value=""; UI.gav=gavOf(k); lsSet("gav", UI.gav);
+    UI.report={id:k.id, from:"close"}; go("report");
+  });
+  document.querySelectorAll("[data-mv]").forEach(function(b){
+    b.addEventListener("click", function(){ UI.mv=b.dataset.mv; $("mv-title").textContent = UI.mv==="sangria" ? "Sangria: tirar dinheiro da gaveta" : "Suprimento: pôr dinheiro na gaveta"; $("mv-box").hidden=false; $("mv-err").hidden=true; $("mv-v").focus(); });
+  });
+  $("mv-no").addEventListener("click", function(){ $("mv-box").hidden=true; });
+  $("mv-ok").addEventListener("click", function(){
+    var k=curCx(), v=money($("mv-v").value), w=$("mv-why").value.trim(), er=$("mv-err"); if(!k) return;
+    if(v===null || v<=0){ er.textContent="Digite o valor."; er.hidden=false; return; }
+    if(!w){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
+    k.moves.push({t:UI.mv, v:v, why:w, at:Date.now(), by:UI.user.nome}); save("cx-"+k.id);
+    $("mv-v").value=""; $("mv-why").value=""; $("mv-box").hidden=true; UI.cashFail=null; renderCash();
+  });
+
+  /* ---------- entrar e abrir o caixa ---------- */
+  function renderLogin(){
+    $("users").innerHTML = users().map(function(u){
+      return '<button type="button" class="chip" data-u="'+esc(u.id)+'" aria-pressed="'+(UI.pick===u.id)+'">'+esc(u.nome)+'</button>';
+    }).join("");
+  }
+  function doLogin(){
+    var er=$("login-err"), u=users().filter(function(x){ return x.id===UI.pick; })[0];
+    if(!u){ er.textContent="Escolha quem é você."; er.hidden=false; return; }
+    if(!okPw(u, $("pw").value)){ er.textContent="Senha errada."; er.hidden=false; return; }
+    er.hidden=true; $("pw").value=""; UI.user=u; UI.pick=null; UI.gav=0; UI.cart=newCart(); UI.last=null;
+    try{ sessionStorage.setItem(LSP+"user", u.id); }catch(e){}
+    route();
+  }
+  $("users").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; UI.pick=b.dataset.u; $("login-err").hidden=true; renderLogin(); $("pw").focus(); });
+  $("login-ok").addEventListener("click", doLogin);
+  $("pw").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); doLogin(); } });
+  $("logout").addEventListener("click", function(){
+    UI.user=null; UI.cart=newCart(); UI.last=null; UI.report=null; UI.force=null; UI.cashErr=null; UI.cashFail=null;
+    try{ sessionStorage.removeItem(LSP+"user"); }catch(e){}
+    ["open-v","leave","pw","open-bad-v"].forEach(function(i){ $(i).value=""; }); $("open-bad-box").hidden=true;
+    route();
+  });
+
+  function renderOpen(){
+    var g=gavNow(), last=lastClosed(g), busy=openBy(g);
+    document.querySelectorAll("#open-gav button").forEach(function(b){ b.setAttribute("aria-pressed", String(+b.dataset.g===g)); });
+    $("open-last").innerHTML = busy
+      ? '<p class="t">Caixa '+g+' já está aberto</p><p class="ln">'+esc(busy.userNome)+' abriu em '+fdt(busy.openAt)+'.</p>'
+      : last
+      ? '<p class="t">Caixa '+g+' abre com '+brl(last.closed.leave)+'</p><p class="ln">Ficou na gaveta no último fechamento: '+esc(last.userNome)+', '+fdt(last.closed.at)+'.</p><p class="ln">Conte o dinheiro. Se estiver certo, abra o caixa.</p>'
+      : '<p class="t">Primeiro uso do Caixa '+g+'</p><p class="ln">Conte o dinheiro da gaveta e digite o valor.</p>';
+    $("open-first").hidden = !!last || !!busy;
+    $("open-ok").hidden = !!busy;
+    if(busy) $("open-bad-box").hidden=true;
+    $("open-bad").hidden = !last || !!busy || !$("open-bad-box").hidden;
+    $("open-err").hidden=true;
+  }
+  $("open-gav").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; UI.gav=+b.dataset.g; $("open-bad-box").hidden=true; renderOpen(); });
+  $("open-cancel").addEventListener("click", function(){ $("logout").click(); });
+  $("open-v").addEventListener("input", function(){ $("open-err").hidden=true; });
+  function openCx(note){
+    var g=gavNow(), last=lastClosed(g), v=last ? last.closed.leave : money($("open-v").value), er=$("open-err");
+    if(curCx()){ route(); return; }
+    if(openBy(g)){ renderOpen(); return; }
+    if(v===null || (!last && $("open-v").value.trim()==="")){ er.textContent="Conte o dinheiro da gaveta e digite o valor."; er.hidden=false; return; }
+    var id="c"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);
+    DB.cx[id]={id:id, n:nextCxN(), gav:g, user:UI.user.id, userNome:UI.user.nome, status:"aberto", openAt:Date.now(), float:v,
+               expFloat:last ? last.closed.leave : null, openNote:note||null, sales:[], moves:[], counted:{}, tries:[], closed:null};
+    save("cx-"+id); lsSet("gav", g);
+    $("open-v").value=""; $("open-bad-v").value=""; $("open-bad-box").hidden=true; $("leave").value=""; UI.cashErr=null; UI.cashFail=null; UI.cart=newCart();
+    go("sell");
+  }
+  $("open-ok").addEventListener("click", function(){ openCx(null); });
+  $("open-bad").addEventListener("click", function(){ $("open-bad-box").hidden=false; $("open-bad").hidden=true; $("open-bad-v").focus(); });
+  $("open-bad-no").addEventListener("click", function(){ $("open-bad-box").hidden=true; renderOpen(); });
+  $("open-bad-ok").addEventListener("click", function(){
+    var v=money($("open-bad-v").value), er=$("open-err");
+    if(v===null || $("open-bad-v").value.trim()===""){ er.textContent="Digite quanto você contou na gaveta."; er.hidden=false; return; }
+    er.hidden=true; openCx({counted:v});
+  });
+  $("open-hist").addEventListener("click", function(){ go("hist"); });
+  $("hist-back").addEventListener("click", function(){ route(); });
+
+  /* ---------- caixas anteriores e relatório ---------- */
+  function cxLi(k){
+    var st=stats(k), c=k.closed;
+    return '<li><div class="d1"><span class="cd">'+cxName(k)+' · '+esc(k.userNome)+'</span><span class="tags">'+(c.forced?'<span class="pill bad">fechado com diferença</span>':'<span class="pill ok">bateu</span>')+'</span></div>'+
+      '<p class="ln"><span class="k">Aberto</span> '+fdt(k.openAt)+'</p><p class="ln"><span class="k">Fechado</span> '+fdt(c.at)+'</p>'+
+      '<p class="ln"><span class="k">Faturou</span> <b>'+brl(st.fat)+'</b> · '+plural(st.n,"venda","vendas")+' · ficou '+brl(c.leave)+' na gaveta</p>'+
+      '<div><button type="button" class="sm line" data-rep="'+esc(k.id)+'">Ver relatório</button></div></li>';
+  }
+  function closedList(uid){
+    return allCx().filter(function(c){ return c.status==="fechado" && c.closed && (!uid || c.user===uid); }).sort(function(a,b){ return b.closed.at-a.closed.at; });
+  }
+  function renderHist(){
+    var list=closedList(UI.user.id);
+    $("hist-count").textContent = list.length ? plural(list.length,"caixa","caixas") : "";
+    $("hist").innerHTML = list.length ? list.map(cxLi).join("") : '<li><p class="none">Você ainda não fechou nenhum caixa. Os fechamentos aparecem aqui.</p></li>';
+    $("hist-back-box").hidden = !!curCx();
+  }
+  function openReport(id, from){ if(!DB.cx[id]) return; UI.report={id:id, from:from}; go("report"); }
+  $("hist").addEventListener("click", function(e){ var b=e.target.closest("[data-rep]"); if(b) openReport(b.dataset.rep, "hist"); });
+
+  function reportLines(k){
+    var st=stats(k), c=k.closed, L=[];
+    function H(t){ L.push({b:true, t:t}); } function T(t){ L.push({t:t}); } function S(){ L.push({t:""}); }
+    H("FECHAMENTO DE CAIXA · USE SÔFFI");
+    T(cxName(k)+" · "+k.userNome);
+    T("Aberto: "+fdt(k.openAt));
+    T(c ? "Fechado: "+fdt(c.at)+(c.forced ? " (pela retaguarda)" : "") : "Ainda aberto · parcial de "+fdt(Date.now()));
+    S(); H("FATURAMENTO: "+brl(st.fat));
+    T(plural(st.n,"venda","vendas")+" · "+plural(st.trocas,"troca","trocas"));
+    T("Loja: "+brl(st.loja));
+    T("WhatsApp ("+st.nWhats+"): "+brl(st.whats));
+    S(); H("RECEBIDO");
+    T("Pix: "+brl(st.by.pix)); T("Débito: "+brl(st.by.debito)); T("Crédito: "+brl(st.by.credito)); T("Dinheiro: "+brl(st.by.dinheiro)); T("Link: "+brl(st.by.link));
+    S(); H("GAVETA");
+    T("Abriu com: "+brl(k.float));
+    T("Dinheiro das vendas: "+brl(st.by.dinheiro));
+    k.moves.forEach(function(m){ T((m.t==="sangria" ? "Sangria: − " : "Suprimento: + ")+brl(m.v)+" · "+ft(m.at)+" · "+m.why); });
+    T("Deveria ter: "+brl(st.drawer));
+    if(c){ T("Contado: "+brl(c.counted.dinheiro)); T("Retirado no fechamento: "+brl(c.withdraw)); T("Fica para o próximo caixa: "+brl(c.leave)); }
+    S(); H("CONFERÊNCIA");
+    if(!c) T("O caixa ainda não foi fechado.");
+    else if(!c.forced) T("Tudo bateu.");
+    else { T("Fechado pela retaguarda com diferença."); T(diffText(c.forced.diffs)); T("Motivo: "+c.forced.why); }
+    if(st.lines.length){
+      S(); H("TROCAS E DEFEITOS");
+      T("Voltaram: "+plural(st.backN,"peça","peças")+" · "+brl(st.backV));
+      T("Saíram em troca: "+plural(st.outN,"peça","peças")+" · "+brl(st.outV));
+      T("Diferença paga: "+brl(st.diff));
+      if(st.defects) T("Com defeito: "+st.defects);
+    }
+    var F=flagsOf(k, st);
+    S(); H("ATENÇÃO");
+    if(!F.length) T("Nada fora do normal.");
+    F.forEach(function(f){ T("• "+f.txt+(f.val ? ": "+f.val : "")); });
+    return L;
+  }
+  function renderReport(){
+    var r=UI.report, k=r && DB.cx[r.id]; if(!k){ route(); return; }
+    var L=reportLines(k);
+    UI.repText = L.map(function(l){ return l.b ? "*"+l.t+"*" : l.t; }).join("\n");
+    $("rep").innerHTML = L.map(function(l){ return '<p class="'+(l.b?"b":"")+'">'+esc(l.t)+'</p>'; }).join("");
+    $("rep-wa").href = "https://wa.me/?text="+encodeURIComponent(UI.repText);
+    var m=$("rep-msg");
+    if(r.from==="close"){ m.hidden=false; m.textContent=cxName(k)+" fechado. Tudo bateu. Envie o relatório no WhatsApp."; } else m.hidden=true;
+    $("rep-back").textContent = r.from==="close" ? "Concluir" : "Voltar";
+    $("rep-copy").textContent = "Copiar relatório";
+  }
+  $("rep-copy").addEventListener("click", function(){
+    var b=$("rep-copy");
+    var done=function(){ b.textContent="Relatório copiado"; setTimeout(function(){ b.textContent="Copiar relatório"; }, 1800); };
+    var fallback=function(){ try{ var r=document.createRange(); r.selectNodeContents($("rep")); var s=getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent="Selecionado: copie com Ctrl+C"; }catch(e){} };
+    try{ navigator.clipboard.writeText(UI.repText).then(done, fallback); }catch(e){ fallback(); }
+  });
+  $("rep-back").addEventListener("click", function(){
+    var from=UI.report && UI.report.from; UI.report=null;
+    if(from==="hist") go("hist"); else route();
+  });
+
+  /* ---------- retaguarda (Denis) ---------- */
+  function renderAdmin(){
+    var boss = isBack(UI.user);
+    renderToday(); renderAdminPeriod();
+    $("ad-cfg").hidden = !boss; $("wipe-foot").hidden = !boss; if(!boss) $("wipe-box").hidden=true;
+    var all=allCx();
+    var open=all.filter(function(c){ return c.status==="aberto"; }).sort(function(a,b){ return b.openAt-a.openAt; });
+    var closed=closedList(null);
+    $("ad-open-n").textContent = open.length ? plural(open.length,"aberto","abertos") : "";
+    $("ad-open").innerHTML = open.length ? open.map(function(k){
+      var st=stats(k), last=k.tries[k.tries.length-1];
+      var h='<div class="grp"><div class="d1"><span class="cd">'+cxName(k)+' · '+esc(k.userNome)+'</span><span class="tags">'+(last?'<span class="pill bad">tentou fechar com diferença</span>':'<span class="pill ok">aberto</span>')+'</span></div>'+
+        '<p class="ln"><span class="k">Abriu</span> '+fdt(k.openAt)+' · com '+brl(k.float)+'</p>'+
+        '<p class="ln"><span class="k">Vendeu</span> <b>'+brl(st.fat)+'</b> · '+plural(st.n,"venda","vendas")+'</p>';
+      if(last) h+='<p class="ln"><span class="k">Difer.</span> '+esc(diffText(last.diffs))+' · às '+ft(last.at)+' · '+plural(k.tries.length,"tentativa","tentativas")+'</p>';
+      h+='<div class="btns"><button type="button" class="sm line" data-rep="'+esc(k.id)+'">Ver parcial</button>'+(boss && last && UI.force!==k.id ? '<button type="button" class="sm line" data-force="'+esc(k.id)+'">Fechar com diferença</button>' : '')+'</div>';
+      if(UI.force===k.id) h+='<div class="box bad"><p class="t">Fechar o '+cxName(k)+' mesmo com diferença?</p><div class="stack">'+
+        '<input class="field" id="force-leave" type="text" inputmode="decimal" placeholder="Quanto ficou na gaveta (R$)" autocomplete="off" aria-label="Quanto ficou na gaveta">'+
+        '<input class="field" id="force-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo"></div>'+
+        '<div class="btns"><button type="button" class="sm danger" data-forceok="'+esc(k.id)+'">Fechar caixa</button><button type="button" class="sm" data-forceno="1">Voltar</button></div><p class="err" id="force-err" hidden></p></div>';
+      return h+'</div>';
+    }).join("") : '<p class="none">Nenhum caixa aberto agora.</p>';
+
+    var since=Date.now()-30*DAY;
+    var blocks=all.filter(function(c){ return c.openAt>=since; }).sort(function(a,b){ return b.openAt-a.openAt; }).map(function(k){
+      var F=flagsOf(k, stats(k)); if(!F.length) return "";
+      return '<div class="grp"><p class="sub">'+cxName(k)+' · '+esc(k.userNome)+' · '+fd(k.openAt)+'</p><div class="kv">'+F.map(function(f){
+        return '<div class="kv-row"><span>'+esc(f.txt)+'</span><b class="'+(f.neg?"neg":"")+'">'+esc(f.val||"")+'</b></div>'; }).join("")+'</div></div>';
+    }).join("");
+    $("ad-flags").innerHTML = blocks || '<p class="none">Nada fora do normal.</p>';
+
+    $("ad-closed-n").textContent = closed.length ? plural(closed.length,"caixa","caixas") : "";
+    $("ad-closed").innerHTML = closed.length ? closed.map(cxLi).join("") : '<li><p class="none">Nenhum caixa fechado ainda. Cada fechamento aparece aqui com o relatório.</p></li>';
+
+    var vs=DB.vales.list.slice().sort(function(a,b){ return (b.ts||0)-(a.ts||0); });
+    $("ad-vales").innerHTML = vs.length ? vs.map(function(v){
+      var stt = v.canceled ? "cancelado" : v.saldo<=0 ? "usado" : (v.until && Date.now()>v.until) ? "vencido" : "saldo "+brl(v.saldo);
+      return '<div class="kv-row"><span>'+esc(v.code)+' · '+brl(v.v)+' · venda nº '+v.from+' · vale até '+fd(v.until)+'</span><b>'+esc(stt)+'</b></div>';
+    }).join("") : '<p class="none">Nenhum vale-presente vendido ainda.</p>';
+
+    $("ad-users").innerHTML = users().map(function(u){ return '<span class="pill '+(isBack(u)?"ink":"off")+'">'+esc(u.nome)+(isBack(u)?"":" · caixa")+'</span>'; }).join("");
+    $("ad-sellers").innerHTML = sellers().map(function(s){ return '<span class="pill off">'+esc(s)+'</span>'; }).join("");
+  }
+  $("ad-closed").addEventListener("click", function(e){ var b=e.target.closest("[data-rep]"); if(b) openReport(b.dataset.rep, "admin"); });
+  $("ad-open").addEventListener("click", function(e){
+    var b;
+    if((b=e.target.closest("[data-rep]"))){ openReport(b.dataset.rep, "admin"); return; }
+    if((b=e.target.closest("[data-force]"))){ UI.force=b.dataset.force; renderAdmin(); $("force-leave").focus(); return; }
+    if(e.target.closest("[data-forceno]")){ UI.force=null; renderAdmin(); return; }
+    if((b=e.target.closest("[data-forceok]"))){
+      var k=DB.cx[b.dataset.forceok], er=$("force-err"), leave=money($("force-leave").value), why=$("force-why").value.trim();
+      if(!k || k.status!=="aberto" || !isBack(UI.user)){ UI.force=null; renderAdmin(); return; }
+      var last=k.tries[k.tries.length-1];
+      if(leave===null || $("force-leave").value.trim()===""){ er.textContent="Digite quanto ficou na gaveta."; er.hidden=false; return; }
+      if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
+      k.status="fechado";
+      k.closed={at:Date.now(), by:UI.user.nome, counted:last.counted, leave:leave, withdraw:Math.max(0, r2(last.counted.dinheiro-leave)), forced:{why:why, diffs:last.diffs}};
+      save("cx-"+k.id); UI.force=null; renderAdmin();
+    }
+  });
+  $("wipe").addEventListener("click", function(){ $("wipe-box").hidden=false; });
+  $("wipe-no").addEventListener("click", function(){ $("wipe-box").hidden=true; });
+  $("wipe-ok").addEventListener("click", function(){
+    Object.keys(DB.cx).forEach(function(id){
+      lsDel("cx-"+id);
+      if(remote){ try{ remote.doc("pdv/cx-"+id).delete().then(function(){}, function(){}); }catch(e){} }
+    });
+    DB.cx={}; DB.vales={list:[]}; DB.meta={wipedAt:Date.now()};
+    save("meta"); save("vales");
+    $("wipe-box").hidden=true; UI.force=null; renderAdmin();
+  });
+
+  /* ---------- telas ---------- */
+  var VIEWS = ["login","open","sell","done","day","cash","rank","pecas","hist","report","admin"];
+  function go(v, keep){
+    var u=UI.user, k=curCx(), isCx = !!u && !isBack(u);
+    UI.view=v; UI.stale=false;
+    VIEWS.forEach(function(x){ $("v-"+x).hidden = x!==v; });
+    $("tabs").hidden = !(isCx && k && ["sell","done","day","cash","rank","pecas","hist","report"].indexOf(v)>=0);
+    document.querySelectorAll("#tabs button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.t===v || (v==="done" && b.dataset.t==="sell") || (v==="report" && b.dataset.t==="hist"))); });
+    $("who").hidden = !u;
+    $("who-n").textContent = u ? (isBack(u) ? (u.nome==="Retaguarda" ? u.nome : "Retaguarda · "+u.nome) : u.nome+(k ? " · "+cxName(k) : "")) : "";
+    $("where").textContent = isBack(u) ? "Retaguarda" : "PDV · Loja";
+    $("tab-n").textContent = k ? k.sales.length : 0;
+    if(v==="login") renderLogin(); if(v==="open") renderOpen(); if(v==="sell") renderSell(); if(v==="done") renderDone();
+    if(v==="day") renderDay(); if(v==="rank") renderRank(); if(v==="pecas") renderPecas(); if(v==="cash") renderCash(); if(v==="hist") renderHist(); if(v==="report") renderReport(); if(v==="admin") renderAdmin();
+    if(!keep) window.scrollTo(0,0);
+  }
+  function route(){
+    var u=UI.user;
+    if(!u){ go("login"); return; }
+    if(isBack(u)){ go("admin"); return; }
+    go(curCx() ? "sell" : "open");
+  }
+  // Chegou dado novo de outro aparelho: redesenha sem atrapalhar quem está digitando.
+  function refresh(){
+    var a=document.activeElement;
+    if(a && (a.tagName==="INPUT" || a.tagName==="SELECT" || a.tagName==="TEXTAREA")){ UI.stale=true; return; }
+    rerender();
+  }
+  function rerender(){
+    var u=UI.user, v=UI.view;
+    if(u){
+      var fresh=users().filter(function(x){ return x.id===u.id; })[0];
+      if(!fresh){ UI.user=null; route(); return; }
+      UI.user=fresh;
+      if(!isBack(fresh)){
+        var open=!!curCx();
+        if(!open && ["sell","done","day","cash","rank","pecas"].indexOf(v)>=0){ go("open", true); return; }
+        if(open && v==="open"){ go("sell", true); return; }
+      }
+    }
+    go(v, true);
+  }
+  document.addEventListener("focusout", function(){ if(UI.stale) setTimeout(function(){ if(UI.stale) refresh(); }, 50); });
+  $("tabs").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b) go(b.dataset.t); });
+
+  loadLocal(); applyWipe();
+  try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
+  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats};
+  route();
+  connect();
+})();

@@ -1,0 +1,362 @@
+<div class="app">
+  <header class="top">
+    <div class="brand"><h1>%%LOGO%%</h1><span class="where" id="where">PDV · Loja</span></div>
+    <div class="top-r">
+      <nav class="tabs" id="tabs" aria-label="Telas" hidden>
+        <button type="button" data-t="sell" aria-pressed="true">Vender</button>
+        <button type="button" data-t="day" aria-pressed="false">Hoje · <span id="tab-n">0</span></button>
+        <button type="button" data-t="cash" aria-pressed="false">Caixa</button>
+        <button type="button" data-t="rank" aria-pressed="false">Ranking</button>
+        <button type="button" data-t="pecas" aria-pressed="false">Peças</button>
+        <button type="button" data-t="hist" aria-pressed="false">Caixas anteriores</button>
+      </nav>
+      <div class="who" id="who" hidden><span id="who-n"></span><button class="alt-link" id="logout" type="button">Sair</button></div>
+    </div>
+  </header>
+
+  <!-- ENTRAR -->
+  <section class="narrow" id="v-login" aria-label="Entrar">
+    <div class="card">
+      <h2>Entrar</h2>
+      <div class="group">
+        <span class="lbl" id="l-user">Quem é você?</span>
+        <div class="chips" id="users" role="group" aria-labelledby="l-user"></div>
+      </div>
+      <div class="group">
+        <label class="lbl" for="pw">Senha</label>
+        <div class="inline">
+          <input class="field" id="pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Senha">
+          <button class="sm go" id="login-ok" type="button">Entrar</button>
+        </div>
+      </div>
+      <p class="err" id="login-err" role="alert" hidden></p>
+    </div>
+  </section>
+
+  <!-- ABRIR CAIXA -->
+  <section class="narrow" id="v-open" aria-label="Abrir caixa" hidden>
+    <div class="card">
+      <div class="between"><h2>Abrir caixa</h2><span class="pill off">Fechado</span></div>
+      <div class="mode" id="open-gav" role="group" aria-label="Qual caixa">
+        <button type="button" data-g="1" aria-pressed="true">Caixa 1</button>
+        <button type="button" data-g="2" aria-pressed="false">Caixa 2</button>
+      </div>
+      <div class="box" id="open-last"></div>
+      <div class="group" id="open-first">
+        <label class="lbl" for="open-v">Dinheiro na gaveta agora</label>
+        <input class="search" id="open-v" type="text" inputmode="decimal" autocomplete="off" placeholder="Conte e digite o valor em R$">
+      </div>
+      <p class="err" id="open-err" role="alert" hidden></p>
+      <button class="btn pri" id="open-ok" type="button">Abrir caixa</button>
+      <button class="btn sec" id="open-cancel" type="button">Cancelar</button>
+      <button class="alt-link" id="open-bad" type="button">O dinheiro da gaveta não bate</button>
+      <div class="box bad" id="open-bad-box" hidden>
+        <p class="t">O caixa abre com o valor do sistema e a diferença vai para a retaguarda.</p>
+        <input class="field" id="open-bad-v" type="text" inputmode="decimal" autocomplete="off" placeholder="Quanto você contou na gaveta (R$)" aria-label="Quanto você contou na gaveta">
+        <div class="btns"><button class="sm danger" id="open-bad-ok" type="button">Abrir e avisar</button><button class="sm" id="open-bad-no" type="button">Voltar</button></div>
+      </div>
+    </div>
+    <div class="foot"><button class="alt-link" id="open-hist" type="button">Ver caixas anteriores</button></div>
+  </section>
+
+  <!-- VENDER (venda e troca na mesma tela) -->
+  <section class="sell" id="v-sell" aria-label="Vender" hidden>
+    <div class="col">
+      <div class="card">
+        <div class="group">
+          <label class="lbl" for="q">Compra</label>
+          <input class="search" id="q" type="search" inputmode="search" autocomplete="off" placeholder="Código ou nome da peça">
+          <div class="results" id="results" aria-live="polite"></div>
+          <div class="box warn" id="ns-box" hidden>
+            <p class="t" id="ns-t"></p>
+            <div class="inline">
+              <input class="field" id="ns-pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Senha da retaguarda" aria-label="Senha da retaguarda">
+              <button class="sm go" id="ns-ok" type="button">Liberar sem estoque</button>
+            </div>
+            <div class="btns"><button class="sm" id="ns-no" type="button">Não vender</button></div>
+            <p class="err" id="ns-err" hidden></p>
+          </div>
+        </div>
+        <div class="items" id="out"></div>
+        <div class="group">
+          <button class="sm line" id="vp-open" type="button" style="justify-self:start">+ Vender vale-presente</button>
+          <div class="box" id="vp-box" hidden>
+            <p class="t">Vender vale-presente · vale por 3 meses</p>
+            <div class="inline">
+              <input class="field" id="vp-v" type="text" inputmode="decimal" placeholder="Valor em R$" autocomplete="off" aria-label="Valor do vale-presente">
+              <button class="sm go" id="vp-ok" type="button">Pôr na compra</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <button class="btn sec" id="back-open" type="button">Troca ou devolução</button>
+        <div class="group" id="back-body" hidden>
+          <div class="between">
+            <span class="lbl">Peça que volta</span>
+            <button class="alt-link" id="back-close" type="button">Fechar</button>
+          </div>
+          <div class="mode" id="back-mode" role="group" aria-label="Tipo">
+            <button type="button" data-m="troca" aria-pressed="true">Troca</button>
+            <button type="button" data-m="defeito" aria-pressed="false">Defeito</button>
+          </div>
+          <p class="sub" id="back-hint"></p>
+          <input class="search" id="bq" type="search" inputmode="search" autocomplete="off" placeholder="Código ou nome da peça que voltou" aria-label="Peça que voltou">
+          <div class="results" id="bresults" aria-live="polite"></div>
+          <div class="items" id="back"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col side">
+      <div class="card">
+        <div class="kv" id="sum"></div>
+        <div class="total">
+          <span class="lbl" id="due-lbl">Total</span>
+          <span class="n" id="due">R$ 0,00</span>
+        </div>
+        <div id="over" hidden></div>
+        <div class="group">
+          <button class="sm disc" id="disc-open" type="button" style="justify-self:start">Desconto</button>
+          <div class="box warn" id="disc-box" hidden>
+            <p class="t">Desconto</p>
+            <div class="two">
+              <input class="field" id="disc-v" type="text" inputmode="decimal" placeholder="R$" autocomplete="off" aria-label="Valor do desconto">
+              <input class="field" id="disc-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo do desconto">
+            </div>
+            <input class="field" id="disc-pw" type="password" inputmode="numeric" placeholder="Sua senha" autocomplete="off" aria-label="Senha do caixa">
+            <div class="btns">
+              <button class="sm go" id="disc-ok" type="button">Aplicar</button>
+              <button class="sm" id="disc-off" type="button">Sem desconto</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <span class="lbl" id="l-vend">Vendedora</span>
+          <div class="chips" id="sellers" role="group" aria-labelledby="l-vend"></div>
+        </div>
+
+        <div class="group">
+          <span class="lbl" id="l-canal">Venda</span>
+          <div class="mode" id="canal" role="group" aria-labelledby="l-canal">
+            <button type="button" data-c="loja" aria-pressed="true">Loja</button>
+            <button type="button" data-c="whats" aria-pressed="false">WhatsApp</button>
+          </div>
+          <div class="inline" id="frete-box" hidden>
+            <input class="field" id="frete" type="text" inputmode="decimal" placeholder="Frete em R$ (se tiver)" autocomplete="off" aria-label="Frete">
+          </div>
+        </div>
+
+        <div class="group">
+          <span class="lbl">Vale-presente da cliente</span>
+          <div class="inline">
+            <input class="field" id="vale-code" type="text" autocomplete="off" autocapitalize="characters" placeholder="Código do vale (VP-...)" aria-label="Código do vale-presente">
+            <button class="sm go" id="vale-ok" type="button">Usar vale</button>
+          </div>
+          <div id="vales"></div>
+        </div>
+
+        <div class="group" id="pay-box">
+          <span class="lbl">Pagamento</span>
+          <div class="paybtns" id="paybtns"></div>
+          <div id="pays"></div>
+          <p class="verdict" id="pay-status" hidden></p>
+        </div>
+
+        <p class="err" id="err" role="alert" hidden></p>
+        <button class="btn pri" id="finish" type="button">Finalizar venda</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- VENDA FINALIZADA -->
+  <section class="narrow" id="v-done" aria-label="Venda finalizada" hidden>
+    <p class="verdict ok" id="done-msg" role="status"></p>
+    <div class="cupom" id="cupom"></div>
+    <button class="btn sec" id="print" type="button" hidden>Imprimir cupom de novo</button>
+    <p class="sub center" id="print-note">Dentro do Claude a página não imprime. No arquivo de teste e no PDV de verdade o cupom sai sozinho na impressora.</p>
+    <button class="btn pri" id="again" type="button">Nova venda</button>
+  </section>
+
+  <!-- HOJE -->
+  <section class="narrow" id="v-day" aria-label="Vendas deste caixa" hidden>
+    <div class="card">
+      <div class="between"><h2>Vendas deste caixa</h2><span class="sub" id="day-count"></span></div>
+      <ul class="day" id="day"></ul>
+    </div>
+  </section>
+
+  <!-- CAIXA -->
+  <section class="narrow" id="v-cash" aria-label="Caixa" hidden>
+    <div class="card">
+      <div class="between"><h2>Caixa</h2><span class="pill ok">Aberto</span></div>
+      <p class="sub" id="cash-info"></p>
+      <div class="btns">
+        <button class="sm line" type="button" data-mv="sangria">Sangria (tirar dinheiro)</button>
+        <button class="sm line" type="button" data-mv="suprimento">Suprimento (pôr dinheiro)</button>
+      </div>
+      <div class="box" id="mv-box" hidden>
+        <p class="t" id="mv-title"></p>
+        <div class="two">
+          <input class="field" id="mv-v" type="text" inputmode="decimal" placeholder="R$" autocomplete="off" aria-label="Valor">
+          <input class="field" id="mv-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo">
+        </div>
+        <div class="btns"><button class="sm go" id="mv-ok" type="button">Lançar</button><button class="sm" id="mv-no" type="button">Voltar</button></div>
+        <p class="err" id="mv-err" hidden></p>
+      </div>
+      <div class="kv" id="moves"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <span class="lbl">Faturamento deste caixa</span>
+        <p class="big" id="fat">R$ 0,00</p>
+        <p class="sub" id="fat-sub"></p>
+      </div>
+      <div class="kv" id="fat-split"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <h2>Trocas e defeitos</h2>
+      </div>
+      <div id="trocas"></div>
+      <div class="kv" id="tr-sum"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <h2>Fechar o caixa</h2>
+        <p class="sub">Digite o que você contou. Só fecha quando tudo bater.</p>
+      </div>
+      <div class="conf" id="conf"></div>
+      <div class="group">
+        <label class="lbl" for="leave">Fica na gaveta para o próximo caixa</label>
+        <input class="field" id="leave" type="text" inputmode="decimal" autocomplete="off" placeholder="R$">
+      </div>
+      <p class="verdict" id="close-msg" role="status" hidden></p>
+      <button class="btn pri" id="close-cash" type="button">Fechar caixa</button>
+    </div>
+  </section>
+
+  <!-- RANKING DE VENDEDORAS -->
+  <section class="narrow" id="v-rank" aria-label="Ranking de vendedoras" hidden>
+    <div class="card">
+      <div class="between"><h2>Ranking de vendedoras</h2><span class="sub" id="rk-when"></span></div>
+      <div class="group">
+        <div class="chips" id="rk-p" role="group" aria-label="Período"></div>
+        <div class="dates">
+          <label class="lbl">De<input class="field" type="date" id="rk-from"></label>
+          <label class="lbl">Até<input class="field" type="date" id="rk-to"></label>
+        </div>
+      </div>
+      <div class="kv" id="rk-list"></div>
+      <p class="sub" id="rk-note"></p>
+    </div>
+  </section>
+
+  <!-- PEÇAS MAIS VENDIDAS -->
+  <section class="narrow" id="v-pecas" aria-label="Peças mais vendidas" hidden>
+    <div class="card">
+      <div class="between"><h2>Peças mais vendidas</h2><span class="sub" id="pc-when"></span></div>
+      <div class="group">
+        <div class="chips" id="pc-p" role="group" aria-label="Período"></div>
+        <div class="dates">
+          <label class="lbl">De<input class="field" type="date" id="pc-from"></label>
+          <label class="lbl">Até<input class="field" type="date" id="pc-to"></label>
+        </div>
+      </div>
+      <div class="kv" id="pc-list"></div>
+    </div>
+  </section>
+
+  <!-- CAIXAS ANTERIORES -->
+  <section class="narrow" id="v-hist" aria-label="Caixas anteriores" hidden>
+    <div class="card">
+      <div class="between"><h2>Caixas anteriores</h2><span class="sub" id="hist-count"></span></div>
+      <ul class="day" id="hist"></ul>
+    </div>
+    <div class="foot" id="hist-back-box" hidden><button class="alt-link" id="hist-back" type="button">Voltar para abrir o caixa</button></div>
+  </section>
+
+  <!-- RELATÓRIO DO CAIXA -->
+  <section class="narrow" id="v-report" aria-label="Relatório do caixa" hidden>
+    <p class="verdict ok" id="rep-msg" role="status" hidden></p>
+    <div class="report" id="rep"></div>
+    <a class="btn pri" id="rep-wa" target="_blank" rel="noopener" href="https://wa.me/">Enviar no WhatsApp</a>
+    <button class="btn sec" id="rep-copy" type="button">Copiar relatório</button>
+    <button class="btn sec" id="rep-back" type="button">Voltar</button>
+  </section>
+
+  <!-- RETAGUARDA (só o Denis) -->
+  <section class="narrow" id="v-admin" aria-label="Retaguarda" hidden>
+    <div class="card">
+      <div class="between"><h2>Hoje</h2><span class="sub" id="td-date"></span></div>
+      <div class="duo">
+        <div class="group"><span class="lbl">Vendas da loja</span><p class="big" id="td-loja">R$ 0,00</p><p class="sub" id="td-loja-sub"></p></div>
+        <div class="group"><span class="lbl">Vendas do site</span><p class="big" id="td-site">—</p><p class="sub" id="td-site-sub"></p></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="between"><h2>Relatório por período</h2><span class="sub" id="ap-when"></span></div>
+      <div class="group">
+        <div class="chips" id="ap-p" role="group" aria-label="Período"></div>
+        <div class="dates">
+          <label class="lbl">De<input class="field" type="date" id="ap-from"></label>
+          <label class="lbl">Até<input class="field" type="date" id="ap-to"></label>
+        </div>
+      </div>
+      <div class="group">
+        <span class="lbl">Faturamento</span>
+        <p class="big" id="ap-fat">R$ 0,00</p>
+        <p class="sub" id="ap-sub"></p>
+      </div>
+      <div class="group"><span class="lbl">Por forma de pagamento</span><div class="kv" id="ap-pay"></div></div>
+      <div class="group"><span class="lbl">Loja e WhatsApp</span><div class="kv" id="ap-canal"></div></div>
+      <div class="group"><span class="lbl">Ranking de vendedoras</span><div class="kv" id="ap-rank"></div></div>
+      <div class="group"><span class="lbl">Peças mais vendidas</span><div class="kv" id="ap-pecas"></div></div>
+      <div class="group"><span class="lbl">Outros números</span><div class="kv" id="ap-extra"></div></div>
+    </div>
+    <div class="card">
+      <div class="group">
+        <div class="between"><h2>Sem estoque</h2><span class="sub" id="ns-n"></span></div>
+      </div>
+      <div class="kv" id="ad-ns"></div>
+    </div>
+    <div class="card">
+      <div class="between"><h2>Caixas abertos</h2><span class="sub" id="ad-open-n"></span></div>
+      <div id="ad-open"></div>
+    </div>
+    <div class="card">
+      <div class="group">
+        <div class="between"><h2>Atenção</h2><span class="sub">30 dias</span></div>
+      </div>
+      <div id="ad-flags"></div>
+    </div>
+    <div class="card">
+      <div class="between"><h2>Caixas fechados</h2><span class="sub" id="ad-closed-n"></span></div>
+      <ul class="day" id="ad-closed"></ul>
+    </div>
+    <div class="card">
+      <h2>Vale-presentes</h2>
+      <div class="kv" id="ad-vales"></div>
+    </div>
+    <div class="card" id="ad-cfg">
+      <div class="group">
+        <h2>Logins e vendedoras</h2>
+      </div>
+      <div class="group"><span class="lbl">Logins</span><div class="tags" id="ad-users"></div></div>
+      <div class="group"><span class="lbl">Vendedoras</span><div class="tags" id="ad-sellers"></div></div>
+    </div>
+    <div class="box bad" id="wipe-box" hidden>
+      <p class="t">Apagar todas as vendas, caixas e vales de teste? Não dá para desfazer.</p>
+      <div class="btns"><button class="sm danger" id="wipe-ok" type="button">Apagar tudo</button><button class="sm" id="wipe-no" type="button">Voltar</button></div>
+    </div>
+    <div class="foot" id="wipe-foot"><button class="alt-link" id="wipe" type="button">Apagar os dados de teste</button></div>
+  </section>
+
+  <p class="sub center" id="sync">Dados salvos só neste aparelho.</p>
+  <p class="sub center">Protótipo: não baixa o estoque no Bling. O estoque aqui é de teste: cada peça começa com 2.</p>
+</div>

@@ -1,0 +1,35 @@
+.top-r{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.tabs{flex-wrap:wrap}
+.who{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
+a.btn{display:block;text-align:center;text-decoration:none}
+.stack{display:grid;gap:8px}
+.report{font-family:var(--font-mono);font-size:13px;line-height:1.55;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px 16px;display:grid;gap:1px;overflow-wrap:anywhere;min-width:0}
+.report p{min-height:1.2em}
+.report .b{font-weight:700}
+.grp{display:grid;gap:8px;padding:14px 0;border-bottom:1px solid var(--line);min-width:0}
+.grp:first-child{padding-top:0}
+.grp:last-child{border-bottom:0;padding-bottom:0}
+.kv-row > span{min-width:0;overflow-wrap:anywhere}
+.kv-row > b{white-space:nowrap}
+.kv-row > b{text-align:right}
+.dates{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.dates label{display:grid;gap:6px;min-width:0}
+.dates input{-webkit-appearance:none;appearance:none;min-height:46px;text-align:left;font-family:inherit;letter-spacing:0;text-transform:none;color:var(--ink)}
+.rk{display:flex;gap:12px;align-items:baseline;min-width:0}
+.rk .pos{font-family:var(--font-display);font-size:20px;min-width:30px;flex:none}
+.rk .sub{display:block}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:18px}
+.duo .big{font-size:38px}
+@media print{
+  @page{margin:0;size:80mm auto}
+  :root{padding:0!important}
+  body{background:#fff!important;color:#000!important}
+  .top,#sync,.app > p,#v-done > :not(.cupom){display:none!important}
+  .app{padding:0!important;margin:0!important;max-width:none!important;display:block!important}
+  .narrow{max-width:none!important;display:block!important}
+  .cupom{border:0!important;border-radius:0!important;max-width:none!important;width:72mm!important;margin:0!important;padding:2mm 0 6mm!important;background:#fff!important;color:#000!important;font-size:12px}
+  .cupom img{filter:none!important}
+  .cupom hr{border-top-color:#000!important}
+  .cupom .vale{border-color:#000!important}
+}
+.kv-row > b .sub{display:block;font-weight:400}

@@ -1,0 +1,891 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>PDV Sôffi</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Jost:wght@300;400;500&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: balcão em duas colunas no computador do caixa (esquerda = compra e troca; direita = total, vendedora e pagamento).
+   No celular vira uma coluna. Cara da loja: preto e branco, logotipo fino, cantos discretos. */
+:root{
+  --bg:#F4F4F2; --surface:#FFFFFF; --ink:#141414; --muted:#6C6C69; --line:#E1E1DE;
+  --accent:#141414; --accent-ink:#FFFFFF; --accent-soft:#ECECE9;
+  --ok:#1C7448; --ok-soft:#E3F3EA; --warn:#8A5300; --warn-soft:#FBF0DB;
+  --bad:#B3261E; --bad-soft:#FBE9E7; --off:#77777A; --off-soft:#ECECE9;
+  --logo-filter:none;
+  --font-display:"Jost","Inter",system-ui,sans-serif;
+  --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E0E0E; --surface:#191919; --ink:#F3F3F0; --muted:#A5A5A1; --line:#2F2F2D;
+    --accent:#F3F3F0; --accent-ink:#141414; --accent-soft:#2A2A28;
+    --ok:#63CC94; --ok-soft:#173326; --warn:#E5B05A; --warn-soft:#3A2C12;
+    --bad:#FF8F85; --bad-soft:#3B1A17; --off:#A0A0A3; --off-soft:#262625; --logo-filter:invert(1); color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E0E0E; --surface:#191919; --ink:#F3F3F0; --muted:#A5A5A1; --line:#2F2F2D;
+  --accent:#F3F3F0; --accent-ink:#141414; --accent-soft:#2A2A28;
+  --ok:#63CC94; --ok-soft:#173326; --warn:#E5B05A; --warn-soft:#3A2C12;
+  --bad:#FF8F85; --bad-soft:#3B1A17; --off:#A0A0A3; --off-soft:#262625; --logo-filter:invert(1); color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.4}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+p,h1,h2{margin:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+.app{max-width:1120px;margin:0 auto;padding-block:18px 56px;display:grid;gap:18px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+.top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:14px}
+.brand h1{line-height:0}
+.brand img{height:26px;width:auto;display:block;filter:var(--logo-filter)}
+.brand .where{font-family:var(--font-display);font-size:13px;letter-spacing:.22em;text-transform:uppercase;color:var(--muted);border-left:1px solid var(--line);padding-left:14px}
+.tabs{display:flex;gap:2px}
+.tabs button{border:0;background:transparent;padding:10px 16px;font-family:var(--font-display);font-size:14px;letter-spacing:.16em;text-transform:uppercase;min-height:44px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+
+.sell{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.col{display:grid;gap:18px;min-width:0;align-content:start}
+@media (min-width:900px){
+  .sell{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);align-items:start}
+  .side{position:sticky;top:16px}
+}
+.narrow{max-width:580px;margin:0 auto;width:100%;display:grid;gap:18px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;display:grid;gap:18px;min-width:0}
+.card h2{font-family:var(--font-display);font-size:18px;font-weight:400;letter-spacing:.14em;text-transform:uppercase}
+.lbl{font-family:var(--font-display);font-size:12.5px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.group{display:grid;gap:10px;min-width:0}
+.between{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+
+.mode{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--ink);border-radius:8px;overflow:hidden}
+.mode button{border:0;background:transparent;padding:10px;font-weight:600;font-size:15px;min-height:46px;color:var(--ink)}
+.mode button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:500;font-size:14.5px;min-height:42px}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+
+.search{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:14px 16px;font-size:17px;min-width:0}
+.search::placeholder{color:var(--muted)}
+.inline{display:flex;gap:8px;align-items:stretch}
+.inline > input{flex:1}
+.results{display:grid;gap:6px}
+.res{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;width:100%;
+  border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:11px 14px;min-height:52px}
+.res > span:first-child{min-width:0}
+.none{color:var(--muted);font-size:14px;padding:4px 2px}
+.price{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.neg{color:var(--bad)}
+.sub{color:var(--muted);font-size:13px}
+.center{text-align:center}
+
+.items{display:grid}
+.it{display:grid;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);min-width:0}
+.it:first-child{padding-top:0}
+.it:last-child{border-bottom:0;padding-bottom:0}
+.it-main{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.it-name{min-width:0;font-weight:600;overflow-wrap:anywhere}
+.it-name span{display:block;font-weight:400}
+.it-r{display:flex;align-items:center;gap:10px;flex:none}
+.qty{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;font-weight:600}
+.qty button,.x{border:1px solid var(--line);background:var(--surface);border-radius:999px;width:36px;height:36px;font-size:17px;line-height:1}
+.alt-link{border:0;background:none;padding:6px 0;color:var(--muted);font-size:13.5px;text-decoration:underline;text-underline-offset:3px;justify-self:start;min-height:32px}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;letter-spacing:.03em;white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.off{background:var(--off-soft);color:var(--off)}
+.pill.ink{background:var(--accent);color:var(--accent-ink)}
+.tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+
+.box{border-radius:8px;padding:12px;display:grid;gap:10px;background:var(--off-soft)}
+.box.bad{background:var(--bad-soft)} .box.warn{background:var(--warn-soft)} .box.ok{background:var(--ok-soft)}
+.box p.t{font-weight:600;font-size:14.5px}
+.box.bad p.t{color:var(--bad)} .box.warn p.t{color:var(--warn)} .box.ok p.t{color:var(--ok)}
+.field{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:11px 12px;font-size:16px;min-width:0}
+.two{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.sm{border:1px solid var(--ink);background:var(--surface);border-radius:999px;padding:8px 16px;font-size:14px;font-weight:600;min-height:40px;white-space:nowrap}
+.sm.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sm.danger{background:var(--bad);border-color:var(--bad);color:var(--surface)}
+.sm.disc{border-color:var(--warn);color:var(--warn);background:var(--warn-soft)}
+.sm.line{border-color:var(--line)}
+
+.kv{display:grid}
+.kv-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.kv-row:first-child{padding-top:0}
+.kv-row:last-child{border-bottom:0;padding-bottom:0}
+.kv-row b{font-variant-numeric:tabular-nums;font-weight:600}
+.total{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--ink);padding-top:14px}
+.total .lbl{color:var(--ink);font-size:15px}
+.total .n{font-family:var(--font-display);font-size:40px;font-weight:400;font-variant-numeric:tabular-nums;line-height:1}
+.total .n.back{color:var(--bad)}
+.btn{border:1px solid var(--ink);border-radius:8px;padding:16px;font-family:var(--font-display);font-weight:500;font-size:16px;letter-spacing:.18em;text-transform:uppercase;min-height:56px;width:100%}
+.btn.pri{background:var(--accent);color:var(--accent-ink)}
+.btn.sec{background:var(--surface);color:var(--ink)}
+.err{color:var(--bad);font-weight:600;font-size:14.5px}
+.verdict{border-radius:8px;padding:12px 14px;font-weight:600}
+.verdict.ok{background:var(--ok-soft);color:var(--ok)}
+.verdict.no{background:var(--bad-soft);color:var(--bad)}
+.verdict.wait{background:var(--warn-soft);color:var(--warn)}
+
+.paybtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
+.pay{border:1px solid var(--ink);background:var(--surface);border-radius:8px;padding:12px 8px;font-weight:600;font-size:15px;min-height:52px}
+.pay.alt{border-style:dashed}
+.payrow{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.payrow:last-child{border-bottom:0}
+.payrow .nm{font-weight:600;flex:1;min-width:90px}
+.payrow input{width:112px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.payrow select{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 8px;min-height:44px}
+
+.cupom{font-family:var(--font-mono);font-size:12.5px;line-height:1.5;background:var(--surface);border:1px solid var(--line);
+  border-top:2px dashed var(--line);border-bottom:2px dashed var(--line);border-radius:4px;max-width:330px;width:100%;margin:0 auto;padding:18px 14px;display:grid;gap:2px}
+.cupom .c{text-align:center}
+.cupom .b{font-weight:700}
+.cupom .r{display:flex;justify-content:space-between;gap:10px}
+.cupom .r span:first-child{min-width:0;overflow-wrap:anywhere}
+.cupom .r span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cupom hr{border:0;border-top:1px dashed var(--muted);margin:6px 0;width:100%}
+.cupom .vale{border:1.5px dashed var(--ink);padding:8px;margin:6px 0;text-align:center}
+.cupom img{height:20px;margin:0 auto 4px;display:block;filter:var(--logo-filter)}
+
+.day{list-style:none;margin:0;padding:0;display:grid}
+.day li{display:grid;gap:6px;padding:14px 0;border-bottom:1px solid var(--line);min-width:0}
+.day li:first-child{padding-top:0}
+.day li:last-child{border-bottom:0;padding-bottom:0}
+.day li.canc{opacity:.55}
+.d1{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.d1 .cd{font-family:var(--font-mono);font-weight:700;font-size:14px}
+.ln{font-size:14.5px;overflow-wrap:anywhere}
+.ln b{font-variant-numeric:tabular-nums;font-weight:600}
+.ln .k{display:inline-block;min-width:62px;color:var(--muted);font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+
+.big{font-family:var(--font-display);font-size:46px;font-weight:400;font-variant-numeric:tabular-nums;line-height:1.05}
+.conf{display:grid}
+.conf-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.conf-row:first-child{padding-top:0}
+.conf-row:last-child{border-bottom:0;padding-bottom:0}
+.conf-row .nm{font-weight:600}
+.conf-row .nm span{display:block;font-weight:400}
+.conf-row input{width:118px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.conf-row .pill{min-width:92px;text-align:center}
+@media (max-width:520px){
+  .conf-row{grid-template-columns:minmax(0,1fr) auto}
+  .conf-row .pill{grid-column:1 / -1;justify-self:end}
+  .brand .where{display:none}
+}
+.tr{display:grid;gap:4px;padding:12px 0;border-bottom:1px solid var(--line)}
+.tr:first-child{padding-top:0}
+.tr:last-child{border-bottom:0;padding-bottom:0}
+.foot{display:flex;justify-content:center}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand"><h1><img src="data:image/png;base64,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" alt="Use Sôffi" width="137" height="26"></h1><span class="where">PDV · Loja</span></div>
+    <nav class="tabs" id="tabs" aria-label="Telas">
+      <button type="button" data-t="sell" aria-pressed="true">Vender</button>
+      <button type="button" data-t="day" aria-pressed="false">Hoje · <span id="tab-n">0</span></button>
+      <button type="button" data-t="cash" aria-pressed="false">Caixa</button>
+    </nav>
+  </header>
+
+  <!-- VENDER (venda e troca na mesma tela) -->
+  <section class="sell" id="v-sell" aria-label="Vender">
+    <div class="col">
+      <div class="card">
+        <div class="group">
+          <label class="lbl" for="q">Compra</label>
+          <input class="search" id="q" type="search" inputmode="search" autocomplete="off" placeholder="Código ou nome da peça">
+          <div class="results" id="results" aria-live="polite"></div>
+        </div>
+        <div class="items" id="out"></div>
+        <div class="group">
+          <button class="sm line" id="vp-open" type="button" style="justify-self:start">+ Vale-presente</button>
+          <div class="box" id="vp-box" hidden>
+            <p class="t">Vender vale-presente · vale por 3 meses</p>
+            <div class="inline">
+              <input class="field" id="vp-v" type="text" inputmode="decimal" placeholder="Valor em R$" autocomplete="off" aria-label="Valor do vale-presente">
+              <button class="sm go" id="vp-ok" type="button">Pôr na compra</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <button class="btn sec" id="back-open" type="button">Troca ou devolução</button>
+        <div class="group" id="back-body" hidden>
+          <div class="between">
+            <span class="lbl">Peça que volta</span>
+            <button class="alt-link" id="back-close" type="button">Fechar</button>
+          </div>
+          <div class="mode" id="back-mode" role="group" aria-label="Tipo">
+            <button type="button" data-m="troca" aria-pressed="true">Troca</button>
+            <button type="button" data-m="defeito" aria-pressed="false">Defeito</button>
+          </div>
+          <p class="sub" id="back-hint"></p>
+          <input class="search" id="bq" type="search" inputmode="search" autocomplete="off" placeholder="Código ou nome da peça que voltou" aria-label="Peça que voltou">
+          <div class="results" id="bresults" aria-live="polite"></div>
+          <div class="items" id="back"></div>
+          <div class="box" id="refund-box" hidden>
+            <p class="t">Peça com defeito: o que a cliente quer?</p>
+            <div class="chips" id="refund-way" role="group" aria-label="Como resolver o defeito">
+              <button type="button" class="chip" data-r="0">Trocar por outra peça</button>
+              <button type="button" class="chip" data-r="1">Dinheiro de volta</button>
+            </div>
+            <div class="chips" id="refund-m" role="group" aria-label="Como devolver o dinheiro" hidden>
+              <button type="button" class="chip" data-rm="dinheiro">Devolver em dinheiro</button>
+              <button type="button" class="chip" data-rm="pix">Devolver por Pix</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col side">
+      <div class="card">
+        <div class="kv" id="sum"></div>
+        <div class="total">
+          <span class="lbl" id="due-lbl">Total</span>
+          <span class="n" id="due">R$ 0,00</span>
+        </div>
+        <div id="over" hidden></div>
+        <div class="group">
+          <button class="sm disc" id="disc-open" type="button" style="justify-self:start">Desconto</button>
+          <div class="box warn" id="disc-box" hidden>
+            <p class="t" id="disc-max">Desconto de até 5%</p>
+            <div class="two">
+              <input class="field" id="disc-v" type="text" inputmode="decimal" placeholder="R$" autocomplete="off" aria-label="Valor do desconto">
+              <input class="field" id="disc-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo do desconto">
+            </div>
+            <div class="btns">
+              <button class="sm go" id="disc-ok" type="button">Aplicar</button>
+              <button class="sm" id="disc-off" type="button">Sem desconto</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <span class="lbl" id="l-vend">Vendedora</span>
+          <div class="chips" id="sellers" role="group" aria-labelledby="l-vend"></div>
+        </div>
+
+        <div class="group">
+          <span class="lbl" id="l-canal">Venda</span>
+          <div class="mode" id="canal" role="group" aria-labelledby="l-canal">
+            <button type="button" data-c="loja" aria-pressed="true">Loja</button>
+            <button type="button" data-c="whats" aria-pressed="false">WhatsApp</button>
+          </div>
+          <div class="inline" id="frete-box" hidden>
+            <input class="field" id="frete" type="text" inputmode="decimal" placeholder="Frete em R$ (se tiver)" autocomplete="off" aria-label="Frete">
+          </div>
+        </div>
+
+        <div class="group" id="pay-box">
+          <span class="lbl">Pagamento</span>
+          <div class="paybtns" id="paybtns"></div>
+          <div class="box" id="vale-box" hidden>
+            <div class="inline">
+              <input class="field" id="vale-code" type="text" autocomplete="off" placeholder="Código do vale (VP-...)" aria-label="Código do vale-presente">
+              <button class="sm go" id="vale-ok" type="button">Usar</button>
+            </div>
+          </div>
+          <div id="pays"></div>
+          <p class="verdict" id="pay-status" hidden></p>
+        </div>
+
+        <p class="err" id="err" role="alert" hidden></p>
+        <button class="btn pri" id="finish" type="button">Finalizar venda</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- VENDA FINALIZADA -->
+  <section class="narrow" id="v-done" aria-label="Venda finalizada" hidden>
+    <p class="verdict ok" id="done-msg" role="status"></p>
+    <div class="cupom" id="cupom"></div>
+    <p class="sub center">No PDV de verdade este cupom sai sozinho na impressora.</p>
+    <button class="btn pri" id="again" type="button">Nova venda</button>
+  </section>
+
+  <!-- HOJE -->
+  <section class="narrow" id="v-day" aria-label="Vendas de hoje" hidden>
+    <div class="card">
+      <div class="between"><h2>Vendas de hoje</h2><span class="sub" id="day-count"></span></div>
+      <ul class="day" id="day"></ul>
+    </div>
+  </section>
+
+  <!-- CAIXA -->
+  <section class="narrow" id="v-cash" aria-label="Caixa" hidden>
+    <div class="card">
+      <div class="between"><h2>Caixa</h2><span class="pill ok" id="cash-pill">Aberto</span></div>
+      <p class="sub" id="cash-info"></p>
+      <div class="btns">
+        <button class="sm line" type="button" data-mv="sangria">Sangria (tirar dinheiro)</button>
+        <button class="sm line" type="button" data-mv="suprimento">Suprimento (pôr dinheiro)</button>
+      </div>
+      <div class="box" id="mv-box" hidden>
+        <p class="t" id="mv-title"></p>
+        <div class="two">
+          <input class="field" id="mv-v" type="text" inputmode="decimal" placeholder="R$" autocomplete="off" aria-label="Valor">
+          <input class="field" id="mv-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo">
+        </div>
+        <div class="btns"><button class="sm go" id="mv-ok" type="button">Lançar</button><button class="sm" id="mv-no" type="button">Voltar</button></div>
+        <p class="err" id="mv-err" hidden></p>
+      </div>
+      <div class="kv" id="moves"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <span class="lbl">Faturamento do dia</span>
+        <p class="big" id="fat">R$ 0,00</p>
+        <p class="sub" id="fat-sub"></p>
+      </div>
+      <div class="kv" id="fat-split"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <h2>Conferência</h2>
+        <p class="sub">Digite o que você contou. Débito e Crédito: o total do relatório da maquininha.</p>
+      </div>
+      <div class="conf" id="conf"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <h2>Trocas e defeitos</h2>
+        <p class="sub">Ficam à parte. No faturamento entra só a diferença paga.</p>
+      </div>
+      <div id="trocas"></div>
+      <div class="kv" id="tr-sum"></div>
+    </div>
+
+    <div class="card">
+      <div class="group">
+        <h2>Para o Denis ver</h2>
+        <p class="sub">Desconto, valor mudado à mão, dinheiro devolvido, vale-presente e cancelamento.</p>
+      </div>
+      <div class="kv" id="flags"></div>
+    </div>
+
+    <p class="verdict" id="close-msg" role="status" hidden></p>
+    <button class="btn pri" id="close-cash" type="button">Fechar caixa</button>
+  </section>
+
+  <div class="foot"><button class="alt-link" id="reset" type="button">Recomeçar o teste</button></div>
+</div>
+
+<script>
+(function(){
+  // Protótipo: peças reais (código, nome, cor, tamanho). Nada é gravado no Bling.
+  function norm(s){ return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,""); }
+  function clean(s){ return String(s).replace(/\s-(?=\s|$)/g," ").replace(/\s+/g," ").trim(); }
+  var CATALOG = [["20335953","Body Hina","Rosa Claro","Único",69.9],["12385027","Embalagem de presente","","único",2.9],["51299514","Calça Jeans Veneza","Off White","Off White 36",179.9],["78324756","Calça Jeans Veneza","Off White","Off White 38",179.9],["78394001","Calça Jeans Veneza","Off White","Off White 40",179.9],["82936983","Calça Jeans Veneza","Off White","Off White 42",179.9],["66620754","Calça Jeans Veneza","Off White","Off White 44",179.9],["86113434","Shorts Isis -","","Verde P",49.9],["83322969","Shorts Isis -","","Verde M",49.9],["31398091","Shorts Isis -","","Verde G",49.9],["12377314","Shorts Isis -","","Rosa P",49.9],["12377321","Shorts Isis -","","Rosa M",49.9],["12377338","Shorts Isis -","","Rosa G",49.9],["73505549","Saia Cetim Briana -","","Gelo P/M",119.9],["12025558","Saia Cetim Briana -","","Gelo G/GG",119.9],["12376000","Saia Cetim Briana -","","Dourado P/M",119.9],["12376017","Saia Cetim Briana -","","Dourado G/GG",119.9],["68916077","Saia Cetim Briana -","","Azul P/M",119.9],["68631802","Saia Cetim Briana -","","Azul G/GG",119.9],["76165658","Saia Cetim Briana -","","Areia P/M",119.9],["11275978","Saia Cetim Briana -","","Areia G/GG",119.9],["35621782","Basica Zara","Off White","P",59.9],["39693525","Basica Zara","Off White","M",59.9],["63683080","Basica Zara","Off White","G",59.9],["13405267","Camisaria Ella","Verde","Único",99.9],["78353558","Macaquinho Greta","Verde","M",79.9],["72477595","Macaquinho Greta","Verde","G",79.9],["81199549","Shorts Cherry","Verde","Único",49.9],["23984998","Calca Violete","Branco","P",129.9],["10948798","Calca Violete","Branco","M",129.9],["47960756","Calca Violete","Branco","G",129.9],["22428882","Regata Kira","Chocolate","P",39.9],["42391012","Regata Kira","Chocolate","M",39.9],["15956903","Regata Kira","Chocolate","G",39.9],["10111581","Blazer Robbines","Cinza","P",319.9],["61862227","Blazer Robbines","Cinza","M",319.9],["58435427","Blazer Robbines","Cinza","G",319.9],["12388226","Blazer Robbines","Preto","P",319.9],["41100172","Blazer Robbines","Preto","M",319.9],["16662414","Blazer Robbines","Preto","G",319.9],["18316025","Calça Zara","Grafite","P",129.9],["60834409","Calça Zara","Grafite","M",129.9],["25892246","Calça Zara","Grafite","G",129.9],["96970560","Calça Zara","Grafite","GG",129.9],["78460317","Saia Eva","Off White","P",119.9],["21182549","Saia Eva","Off White","M",119.9],["10554784","Saia Eva","Off White","G",119.9],["43051250","Camisaria Ella","Marrom Escuro","Único",99.9],["28188612","Saia Beily","Preto","P",89.9],["85953390","Saia Beily","Preto","M",89.9],["12790654","Saia Beily","Preto","G",89.9],["12368873","Camisa Alexa","Branco","P",119.9],["12368880","Camisa Alexa","Branco","M",119.9],["12368897","Camisa Alexa","Branco","G",119.9],["37487461","Regata Trico Sport","Areia","P",59.9],["61770416","Regata Trico Sport","Areia","M",59.9],["66359432","Regata Trico Sport","Areia","G",59.9],["99964849","Basica Zara","Caqui","P",59.9],["53833631","Basica Zara","Caqui","M",59.9],["91156082","Basica Zara","Caqui","G",59.9],["49456103","Saia Beily","Cinza","P",89.9],["77147394","Saia Beily","Cinza","M",89.9],["77821140","Saia Beily","Cinza","G",89.9],["50344635","Body Liv","Preto","P",59.9],["26540245","Body Liv","Preto","M",59.9],["32537918","Shorts Saia Vichy","Verde","P",60.0],["17086042","Shorts Saia Vichy","Verde","M",60.0],["35337805","Blusa Charlote","Chocolate","P",69.9],["10185872","Blusa Charlote","Chocolate","M",69.9],["72690611","Blusa Charlote","Chocolate","G",69.9],["19061696","Blusa Claris","Chocolate","P",49.9],["51071493","Blusa Claris","Chocolate","M",49.9],["52493843","Blusa Claris","Chocolate","G",49.9],["56782431","Blusa Claris","Preto","P",49.9],["20472504","Blusa Claris","Preto","M",49.9],["17640213","Blusa Claris","Off White","P",49.9],["77263421","Blusa Claris","Off White","M",49.9],["55112970","Blusa Claris","Off White","G",49.9],["35491286","Saia Cetim Briza","Preto","P",119.9],["99142896","Saia Cetim Briza","Preto","M",119.9],["68907839","Saia Cetim Briza","Preto","G",119.9],["99232702","Saia Cetim Briza","Preto","GG",119.9],["24523592","Saia Cetim Briza","Bege","P",119.9],["60225269","Saia Cetim Briza","Bege","M",119.9],["58842003","Saia Cetim Briza","Bege","G",119.9],["33265902","Saia Cetim Briza","Bege","GG",119.9],["78599956","Saia Cetim Briza","Cinza","P",119.9],["95756387","Saia Cetim Briza","Cinza","M",119.9],["55769297","Saia Cetim Briza","Cinza","G",119.9],["86765442","Saia Cetim Briza","Cinza","GG",119.9],["31994422","Cropped Cannes","Off White","P/M",69.9],["32861747","Cropped Cannes","Off White","G/GG",69.9],["47433441","Cropped Cannes","Azul","P/M",69.9],["57678511","Cropped Cannes","Azul","G/GG",69.9],["37030049","Cropped Cannes","Rosa","P/M",69.9],["20756260","Cropped Cannes","Rosa","G/GG",69.9],["71112442","Cropped Cannes","Palha","P/M",69.9],["87750591","Cropped Cannes","Palha","G/GG",69.9],["56168082","Regata God","Preto","P",59.9],["71380186","Regata God","Preto","M",59.9],["30730694","Regata God","Preto","G",59.9],["93192170","Body Delin","Amarelo","Único",59.9],["73513353","Body Soffi","Chocolate","P",49.9],["61982628","Body Soffi","Chocolate","M",49.9],["35568551","Camisa Solarium","Preto","Único",99.9],["67982844","Saia Beily","Azul","P",89.9],["89256053","Saia Beily","Azul","M",89.9],["68129453","Saia Beily","Azul","G",89.9],["76982293","Body Livia","Preto","P",49.9],["11822950","Body Livia","Preto","M",49.9],["47346796","Body Livia","Palha","P",49.9],["40491639","Body Livia","Palha","M",49.9],["39155504","Bata Clarissa","Amarelo","Único",79.9],["57246680","Bata Clarissa","Azul","Único",79.9],["48842273","Body Agatha","Azul","P",59.9],["47696020","Body Agatha","Azul","M",59.9],["30011748","Body Agatha","Rosa","P",59.9],["13080471","Body Agatha","Rosa","M",59.9],["51761806","Blusa Ciara","Preto","P",59.9],["14629556","Blusa Ciara","Preto","M",59.9],["15459923","Blusa Ciara","Preto","G",59.9],["37826277","Macaquinho Verona","Branco","Único",119.9],["34004036","Macaquinho Verona","Preto","Único",119.9],["25767100","Conjunto Fontana","Rosa","Único",219.9],["47844964","Conjunto Fontana","Amarelo","Único",219.9],["70177817","Conjunto Fontana","Off White","Único",219.9],["95734170","Camiseta Box","Off White","Único",59.9],["71160894","Camiseta Box","Preto","Único",59.9],["84539526","Camiseta Box","Vermelho","Único",59.9],["16934481","Calça Jeans Selene","Lavagem Clara","36",179.9],["19843582","Calça Jeans Selene","Lavagem Clara","38",179.9],["18011289","Calça Jeans Selene","Lavagem Clara","40",179.9],["47617735","Calça Jeans Selene","Lavagem Clara","42",179.9],["71482538","Calça Jeans Selene","Lavagem Clara","44",179.9],["83914034","Saia Beily","Poa Preto","P",89.9],["75385453","Saia Beily","Poa Preto","M",89.9],["65048634","Saia Beily","Poa Preto","G",89.9],["69209857","Top Polka","Preto","P",79.9],["37456351","Top Polka","Preto","M",79.9],["10983218","Top Polka","Marrom","P",79.9],["99098216","Top Polka","Marrom","M",79.9],["46985682","Blusa Ciara","Rosa","P",59.9],["61676862","Blusa Ciara","Rosa","M",59.9],["90647703","Blusa Ciara","Rosa","G",59.9],["23384484","Blusa Ciara","Azul","P",59.9],["26405278","Blusa Ciara","Azul","M",59.9],["99756642","Blusa Ciara","Azul","G",59.9],["92277595","Conjunto Dean","Off White","P",249.9],["66956860","Conjunto Dean","Off White","M",249.9],["31242738","Camiseta Aiko","Listra Bege","P",69.9],["62894371","Camiseta Aiko","Listra Bege","M",69.9],["96966761","Camiseta Aiko","Listra Bege","G",69.9],["76399244","Saia Robin","Preto","P",149.9],["11253174","Saia Robin","Preto","M",149.9],["16666405","Saia Robin","Preto","G",149.9],["74894482","Saia Robin","Rosa","P",149.9],["47375888","Saia Robin","Rosa","M",149.9],["64264455","Saia Robin","Rosa","G",149.9],["64382852","Saia Robin","Azul","P",149.9],["66646242","Saia Robin","Azul","M",149.9],["38951237","Saia Robin","Azul","G",149.9],["98020010","Body Doroty","Amarelo","P",79.9],["74155026","Body Doroty","Amarelo","M",79.9],["75411282","Body Doroty","Amarelo","G",79.9],["72194812","Saia Mindy","Rosa","P",119.9],["65853207","Saia Mindy","Rosa","M",119.9],["47500785","Saia Mindy","Amarelo","P",119.9],["20252632","Saia Mindy","Amarelo","M",119.9],["61419742","Conjunto Dominique","Azul","P",155.94],["53719225","Conjunto Dominique","Azul","M",155.94],["21881589","Macaquinho Teodoro","Amarelo","M",129.9],["69789168","Macaquinho Teodoro","Amarelo","G",129.9],["71426891","Conjunto Ayla","Amarelo","Único",219.9],["92105140","Blusa Joy","Preto","P",59.9],["40740805","Blusa Joy","Preto","M",59.9],["96400128","Blusa Joy","Off White","P",59.9],["76251498","Blusa Joy","Off White","M",59.9],["52015380","Blusa Joy","Rosa","P",59.9],["42011439","Blusa Joy","Rosa","M",59.9],["79392426","Blusa Joy","Rosa","G",59.9],["56510577","Blusa Joy","Amarelo","P",59.9],["10174319","Blusa Joy","Amarelo","M",59.9],["15341211","Blusa Joy","Amarelo","G",59.9],["27222874","Saia Solene","Azul","P",119.9],["56411904","Saia Solene","Azul","M",119.9],["63328516","Saia Solene","Azul","G",119.9],["65362303","Saia Solene","Amarelo","P",119.9],["58009673","Saia Solene","Amarelo","M",119.9],["39837967","Saia Solene","Amarelo","G",119.9],["35040347","Saia Solene","Rosa","P",119.9],["38957154","Saia Solene","Rosa","M",119.9],["49081718","Saia Solene","Rosa","G",119.9],["13810474","Conjunto Mare","Azul","Único",199.0],["32794359","Conjunto Mare","Off White","Único",199.0],["29934836","Vestido Brisa","Amarelo","Único",189.9],["30128712","Vestido Brisa","Branco","Único",189.9],["97524502","Vestido Brisa","Vermelho","Único",189.9],["29500383","Vestido Sunny","Vermelho","Único",199.0],["85208391","Vestido Malina","Off White","P",169.9],["66035787","Vestido Malina","Off White","M",169.9],["67990627","Vestido Verena","Off White","P",149.9],["73576907","Vestido Verena","Off White","M",149.9],["44834234","Vestido Verena","Off White","G",149.9],["39081186","Conjunto Herrera","Vermelho","Único",219.9],["91194541","Conjunto Herrera","Rosa","Único",219.9],["29745777","Vestido Coraline","Vermelho","P",189.9],["59170198","Vestido Coraline","Vermelho","M",189.9],["98902903","Vestido Coraline","Vermelho","G",189.9],["62120883","Macaquinho Teodoro","Vermelho","M",129.9],["79381079","Macaquinho Teodoro","Vermelho","G",129.9],["39187963","Macaquinho Teodoro","Azul","M",129.9],["46987327","Macaquinho Teodoro","Azul","G",129.9],["32933741","Macaquinho Teodoro","Off White","M",129.9],["78670860","Macaquinho Teodoro","Off White","G",129.9],["78466722","Max Pantalona Jeans","Lavagem Clara","36",179.9],["99015725","Max Pantalona Jeans","Lavagem Clara","38",179.9],["72834275","Max Pantalona Jeans","Lavagem Clara","40",179.9],["24220774","Max Pantalona Jeans","Lavagem Clara","42",179.9],["24129596","Max Pantalona Jeans","Lavagem Clara","44",179.9],["70673364","Calça Jeans Venzy","Amarelo","36",179.9],["83960406","Calça Jeans Venzy","Amarelo","38",179.9],["74957385","Calça Jeans Venzy","Amarelo","40",179.9],["19817095","Calça Jeans Venzy","Amarelo","42",179.9],["48288385","Calça Jeans Venzy","Amarelo","44",179.9],["35357452","Conjunto Bali","Off White","P",199.9],["34853085","Conjunto Bali","Off White","M",199.9],["12021505","Conjunto Bali","Off White","G",199.9],["82096731","Macaquinho Milano","Off White","Único",129.9],["87916850","Saia Erly","Areia","P/M",169.9],["42517689","Saia Erly","Areia","G/GG",169.9],["40138961","Saia Erly","Off White","P/M",169.9],["41802878","Saia Erly","Off White","G/GG",169.9],["31962070","Saia Erly","Azul","P/M",169.9],["50345120","Saia Erly","Azul","G/GG",169.9],["34424032","Saia Erly","Amarelo","P/M",169.9],["12934249","Saia Erly","Amarelo","G/GG",169.9],["89440162","Blusa Nia","Preto","Único",79.9],["47801677","Blusa Nia","Vermelho","Único",79.9],["87731903","Blusa Nia","Chocolate","Único",79.9],["45114106","Vestido Thalia","Vermelho","Único",219.9],["80398769","Vestido Thalia","Azul","Único",219.9],["93930307","Vestido Mirna","Azul","Único",199.0],["60564481","Conjunto Lumiere","Azul Marinho","Único",185.4],["51571597","Conjunto Lumiere","Branco","Único",185.4],["30801769","Vestido Nalu","Verde","Único",189.9],["53044884","Vestido Aurora","Bege","Único",189.9],["99950286","Conjunto Maite","Azul","Único",167.9],["14117251","Conjunto Mayle","Rosa","P",155.94],["96897508","Conjunto Mayle","Rosa","M",155.94],["53703996","Conjunto Mayle","Amarelo","P",155.94],["29669448","Conjunto Mayle","Amarelo","M",155.94],["98661596","Conjunto Mayle","Azul","P",155.94],["41833926","Conjunto Mayle","Azul","M",155.94],["29342655","Conjunto Mayle","Bege","P",155.94],["23714458","Conjunto Mayle","Bege","M",155.94],["39480583","Top Polka","Chocolate","P",79.9],["19623511","Top Polka","Chocolate","M",79.9],["84840516","Vestido Amora","Off White","P",159.2],["48912136","Vestido Amora","Off White","M",159.2],["96298565","Vestido Amora","Off White","G",159.2],["64924625","Vestido Amora","Azul","P",159.2],["75975111","Vestido Amora","Azul","M",159.2],["48491990","Vestido Amora","Azul","G",159.2],["77597823","Vestido Amora","Verde","P",159.2],["44529505","Vestido Amora","Verde","M",159.2],["50230877","Vestido Amora","Verde","G",159.2],["88726472","Vestido Sophie","Amarelo","P",189.9],["72378502","Vestido Sophie","Amarelo","M",189.9],["66230892","Vestido Sophie","Amarelo","G",189.9],["50958344","Vestido Sophie","Off White","P",189.9],["57055091","Vestido Sophie","Off White","M",189.9],["90429569","Vestido Sophie","Off White","G",189.9],["18416565","Vestido Meliah","Branco","P",169.9],["80639381","Vestido Meliah","Branco","M",169.9],["13920272","Blusa Jady","Vermelho","P",59.9],["70546651","Blusa Jady","Vermelho","M",59.9],["25637243","Blusa Jady","Vermelho","G",59.9],["22834225","Blusa Vic","Off White","P",69.9],["52285844","Blusa Vic","Off White","M",69.9],["23138681","Blusa Vic","Preto","P",69.9],["96436356","Blusa Vic","Preto","M",69.9],["56918748","Body Mali","Rosa","P",59.9],["44199739","Body Mali","Rosa","M",59.9],["28239857","Body Mali","Rosa","G",59.9],["59915713","Body Mali","Azul","P",59.9],["19083490","Body Mali","Azul","M",59.9],["16645592","Body Mali","Azul","G",59.9],["79868310","Body Mali","Amarelo","P",59.9],["41788424","Body Mali","Amarelo","M",59.9],["18701494","Body Mali","Amarelo","G",59.9],["22076168","Calça Reta Menzel","Cinza","36",169.9],["50308002","Calça Reta Menzel","Cinza","38",169.9],["32336313","Calça Reta Menzel","Cinza","40",169.9],["35853480","Calça Reta Menzel","Cinza","42",169.9],["52815560","Calça Reta Menzel","Cinza","44",169.9],["71984414","Shorts Jeans Style","Lavagem Escura","36",129.9],["93007962","Shorts Jeans Style","Lavagem Escura","38",129.9],["86110792","Shorts Jeans Style","Lavagem Escura","40",129.9],["36211289","Shorts Jeans Style","Lavagem Escura","42",129.9],["17585811","Shorts Jeans Style","Lavagem Escura","44",129.9],["51782962","Basica Flanelada","Caqui","P",79.9],["19422138","Basica Flanelada","Caqui","M",79.9],["56536652","Basica Flanelada","Caqui","G",79.9],["50912049","Saia Cargo Basic","Marrom","36",139.9],["74954834","Saia Cargo Basic","Marrom","38",139.9],["88642437","Saia Cargo Basic","Marrom","40",139.9],["50384921","Saia Cargo Basic","Marrom","42",139.9],["13157319","Saia Cargo Basic","Marrom","44",139.9],["64042381","Blusa Tyla","Vinho","P",69.9],["22868299","Blusa Tyla","Vinho","M",69.9],["24803267","Blusa Tyla","Vinho","G",69.9],["35296454","Regata Mimi","Amarelo","P",59.9],["24782814","Regata Mimi","Amarelo","M",59.9],["74894468","Regata Mimi","Amarelo","G",59.9],["90436628","Regata Mimi","Off White","P",59.9],["57139210","Regata Mimi","Off White","M",59.9],["46916228","Regata Mimi","Off White","G",59.9],["41208861","Regata Mimi","Preto","P",59.9],["64090924","Regata Mimi","Preto","M",59.9],["11847953","Regata Mimi","Preto","G",59.9],["96745045","Saia Beily","Poa Branco","P",89.9],["77006165","Saia Beily","Poa Branco","M",89.9],["55212007","Saia Beily","Poa Branco","G",89.9],["21948893","Saia Beily","Off White","P",89.9],["94395181","Saia Beily","Off White","M",89.9],["81013463","Saia Beily","Off White","G",89.9],["58650820","Shorts Jeans Nola","Lavagem Escura","36",139.9],["18069662","Shorts Jeans Nola","Lavagem Escura","38",139.9],["20751357","Shorts Jeans Nola","Lavagem Escura","40",139.9],["68388300","Shorts Jeans Nola","Lavagem Escura","42",139.9],["94812619","Shorts Jeans Nola","Lavagem Escura","44",139.9],["997118832","Calça Jeans Janie","Caramelo","36",179.9],["997118833","Calça Jeans Janie","Caramelo","38",179.9],["997118834","Calça Jeans Janie","Caramelo","40",179.9],["997118835","Calça Jeans Janie","Caramelo","42",179.9],["997118836","Calça Jeans Janie","Caramelo","44",179.9],["997118893","Regata Ribana Margot","","Cinza P",39.9],["997118894","Regata Ribana Margot","","Cinza M",39.9],["997118895","Regata Ribana Margot","","Cinza G",39.9],["997118887","Regata Ribana Margot","","Marinho P",39.9],["997118888","Regata Ribana Margot","","Marinho M",39.9],["997118889","Regata Ribana Margot","","Marinho G",39.9],["997118890","Regata Ribana Margot","","Off White P",39.9],["997118891","Regata Ribana Margot","","Off White M",39.9],["997118892","Regata Ribana Margot","","Off White G",39.9],["997118881","Regata Ribana Margot","","Preto P",39.9],["997118882","Regata Ribana Margot","","Preto M",39.9],["997118883","Regata Ribana Margot","","Preto G",39.9],["997118878","Regata Ribana Margot","","Marrom P",39.9],["997118879","Regata Ribana Margot","","Marrom M",39.9],["997118880","Regata Ribana Margot","","Marrom G",39.9],["997118884","Regata Ribana Margot","","Militar P",39.9],["997118885","Regata Ribana Margot","","Militar M",39.9],["997118886","Regata Ribana Margot","","Militar G",39.9],["997118903","Regata Ribana Lumi","","Cinza P",39.9],["997118904","Regata Ribana Lumi","","Cinza M",39.9],["997118905","Regata Ribana Lumi","","Cinza G",39.9],["997118934","Regata Ribana Lumi","","Azul P",39.9],["997118935","Regata Ribana Lumi","","Azul M",39.9],["997118936","Regata Ribana Lumi","","Azul G",39.9],["997118897","Regata Ribana Lumi","","Militar P",39.9],["997118898","Regata Ribana Lumi","","Militar M",39.9],["997118899","Regata Ribana Lumi","","Militar G",39.9],["997118900","Regata Ribana Lumi","","Marinho P",39.9],["997118901","Regata Ribana Lumi","","Marinho M",39.9],["997118902","Regata Ribana Lumi","","Marinho G",39.9],["997118912","Regata Ribana Lumi","","Off White P",39.9],["997118913","Regata Ribana Lumi","","Off White M",39.9],["997118914","Regata Ribana Lumi","","Off White G",39.9],["997118906","Regata Ribana Lumi","","Marrom P",39.9],["997118907","Regata Ribana Lumi","","Marrom M",39.9],["997118908","Regata Ribana Lumi","","Marrom G",39.9],["997118909","Regata Ribana Lumi","","Preto P",39.9],["997118910","Regata Ribana Lumi","","Preto M",39.9],["997118911","Regata Ribana Lumi","","Preto G",39.9],["997118919","Regata Ribana Mila","","Marinho P",39.9],["997118920","Regata Ribana Mila","","Marinho M",39.9],["997118921","Regata Ribana Mila","","Marinho G",39.9],["997118916","Regata Ribana Mila","","Militar P",39.9],["997118917","Regata Ribana Mila","","Militar M",39.9],["997118918","Regata Ribana Mila","","Militar G",39.9],["997118922","Regata Ribana Mila","","Cinza P",39.9],["997118923","Regata Ribana Mila","","Cinza M",39.9],["997118924","Regata Ribana Mila","","Cinza G",39.9],["997118925","Regata Ribana Mila","","Marrom P",39.9],["997118926","Regata Ribana Mila","","Marrom M",39.9],["997118927","Regata Ribana Mila","","Marrom G",39.9],["997118928","Regata Ribana Mila","","Preto P",39.9],["997118929","Regata Ribana Mila","","Preto M",39.9],["997118930","Regata Ribana Mila","","Preto G",39.9],["997118931","Regata Ribana Mila","","Off White P",39.9],["997118932","Regata Ribana Mila","","Off White M",39.9],["997118933","Regata Ribana Mila","","Off White G",39.9],["997118938","Calça Jeans Barrel","Lavagem Clara","36",189.9],["997118939","Calça Jeans Barrel","Lavagem Clara","38",189.9],["997118940","Calça Jeans Barrel","Lavagem Clara","40",189.9],["997118941","Calça Jeans Barrel","Lavagem Clara","42",189.9],["997118942","Calça Jeans Barrel","Lavagem Clara","44",189.9],["997118944","Calça Jeans Mantovani","Lavagem Escura","36",189.9],["997118945","Calça Jeans Mantovani","Lavagem Escura","38",189.9],["997118946","Calça Jeans Mantovani","Lavagem Escura","40",189.9],["997118947","Calça Jeans Mantovani","Lavagem Escura","42",189.9],["997118948","Calça Jeans Mantovani","Lavagem Escura","44",189.9],["997119105","Calça Jeans Barrel","Estonado","36",189.9],["997119106","Calça Jeans Barrel","Estonado","38",189.9],["997119107","Calça Jeans Barrel","Estonado","40",189.9],["997119108","Calça Jeans Barrel","Estonado","42",189.9],["997119109","Calça Jeans Barrel","Estonado","44",189.9],["997119249","Blusa Claris","Marinho","P",49.9],["997119248","Blusa Claris","Marinho","M",49.9],["997119145","Calça Alfaiataria Effie","Branco","P",139.9],["997119146","Calça Alfaiataria Effie","Branco","M",139.9],["997119147","Calça Alfaiataria Effie","Branco","G",139.9],["997119227","Bermuda Jeans Cullen","Lavagem Clara","36",139.9],["997119228","Bermuda Jeans Cullen","Lavagem Clara","38",139.9],["997119229","Bermuda Jeans Cullen","Lavagem Clara","40",139.9],["997119230","Bermuda Jeans Cullen","Lavagem Clara","42",139.9],["997119215","Calça Jeans Emi","Lavagem Média","36",179.9],["997119216","Calça Jeans Emi","Lavagem Média","38",179.9],["997119217","Calça Jeans Emi","Lavagem Média","40",179.9],["997119218","Calça Jeans Emi","Lavagem Média","42",179.9],["997119219","Calça Jeans Emi","Lavagem Média","44",179.9],["997119259","Saia Beily","Poa Chocolate","P",89.9],["997119260","Saia Beily","Poa Chocolate","M",89.9],["997119261","Saia Beily","Poa Chocolate","G",89.9],["997119085","Tricô Callie","Off White","P",89.9],["997119086","Tricô Callie","Off White","M",89.9],["997119087","Tricô Callie","Off White","G",89.9],["997119093","Trico Tina","Marrom","P",79.9],["997119094","Trico Tina","Marrom","M",79.9],["997119095","Trico Tina","Marrom","G",79.9],["997119329","Saia Melanie","Preto","P",159.9],["997119330","Saia Melanie","Preto","M",159.9],["997119331","Saia Melanie","Preto","G",159.9],["997119333","Saia Melanie","Marrom","P",159.9],["997119334","Saia Melanie","Marrom","M",159.9],["997119335","Saia Melanie","Marrom","G",159.9],["997119337","Saia Melanie","Caqui","P",159.9],["997119338","Saia Melanie","Caqui","M",159.9],["997119339","Saia Melanie","Caqui","G",159.9],["997119360","Jaqueta Melanie","Berinjela","P",259.9],["997119361","Jaqueta Melanie","Berinjela","M",259.9],["997119362","Jaqueta Melanie","Berinjela","G",259.9],["997119364","Jaqueta Melanie","Caqui","P",259.9],["997119365","Jaqueta Melanie","Caqui","M",259.9],["997119366","Jaqueta Melanie","Caqui","G",259.9],["997119368","Jaqueta Melanie","Marrom","P",259.9],["997119369","Jaqueta Melanie","Marrom","M",259.9],["997119370","Jaqueta Melanie","Marrom","G",259.9],["997119341","Saia Melanie","Berinjela","P",159.9],["997119342","Saia Melanie","Berinjela","M",159.9],["997119343","Saia Melanie","Berinjela","G",159.9],["12366855","Camiseta Atelier","Off White","M",69.9],["997119399","Blusa Joy","Doce de Leite","P",59.9],["997119400","Blusa Joy","Doce de Leite","M",59.9],["997119456","Calça Jeans Barrel","Cherry","34",189.9],["997119460","Calça Jeans Barrel","Cherry","36",189.9],["997119457","Calça Jeans Barrel","Cherry","38",189.9],["997119458","Calça Jeans Barrel","Cherry","40",189.9],["997119459","Calça Jeans Barrel","Cherry","42",189.9],["997119411","Body Poliamida Gola Alta","Marinho","P",59.9],["997119412","Body Poliamida Gola Alta","Marinho","M",59.9],["997119417","Body Poliamida Gola Alta","Doce de Leite","P",59.9],["997119418","Body Poliamida Gola Alta","Doce de Leite","M",59.9],["997119345","Calça Blair","Off White","P",169.9],["997119346","Calça Blair","Off White","M",169.9],["997119347","Calça Blair","Off White","G",169.9],["997119348","Calça Blair","Off White","GG",169.9],["997119350","Calça Blair","Preto","P",169.9],["997119351","Calça Blair","Preto","M",169.9],["997119352","Calça Blair","Preto","G",169.9],["997119353","Calça Blair","Preto","GG",169.9],["997119355","Calça Blair","Azul Navy","P",169.9],["997119356","Calça Blair","Azul Navy","M",169.9],["997119357","Calça Blair","Azul Navy","G",169.9],["997119358","Calça Blair","Azul Navy","GG",169.9],["997119388","Trico Marie","Marrom","P",119.9],["997119389","Trico Marie","Marrom","M",119.9],["997119390","Trico Marie","Marrom","G",119.9],["997119542","Bata Nala","Azul","P",119.9],["997119543","Bata Nala","Azul","M",119.9],["997119544","Bata Nala","Azul","G",119.9],["997119674","Saia Zoe","Palha","P",119.9],["997119675","Saia Zoe","Palha","M",119.9],["997119676","Saia Zoe","Palha","G",119.9],["997119678","Saia Zoe","Branco","P",119.9],["997119679","Saia Zoe","Branco","M",119.9],["997119680","Saia Zoe","Branco","G",119.9],["997119682","Saia Zoe","Marrom","P",119.9],["997119683","Saia Zoe","Marrom","M",119.9],["997119684","Saia Zoe","Marrom","G",119.9],["997119686","Saia Zoe","Preto","P",119.9],["997119687","Saia Zoe","Preto","M",119.9],["997119688","Saia Zoe","Preto","G",119.9],["997119595","Blusa Charlote","Marrom","P",69.9],["997119596","Blusa Charlote","Marrom","M",69.9],["997119602","Blusa Charlote","Marinho","P",69.9],["997119603","Blusa Charlote","Marinho","M",69.9],["997119609","Blusa Charlote","Doce de Leite","P",69.9],["997119610","Blusa Charlote","Doce de Leite","M",69.9],["997119628","Trico Suzi","Areia","P/M",119.9],["997119629","Trico Suzi","Areia","G",119.9],["997119630","Trico Suzi","Areia","GG",119.9],["997119636","Trico Suzi","Preto","P/M",119.9],["997119637","Trico Suzi","Preto","G",119.9],["997119638","Trico Suzi","Preto","GG",119.9],["997119640","Trico Suzi","Marrom","P/M",119.9],["997119641","Trico Suzi","Marrom","G",119.9],["997119642","Trico Suzi","Marrom","GG",119.9],["997119582","Calça Jeans Barrel","Café","36",179.9],["997119583","Calça Jeans Barrel","Café","38",179.9],["997119584","Calça Jeans Barrel","Café","40",179.9],["997119585","Calça Jeans Barrel","Café","42",179.9],["997119586","Calça Jeans Barrel","Café","44",179.9],["997119727","Body Laura","Marrom","P",69.9],["997119728","Body Laura","Marrom","M",69.9],["997119702","Saia Beily","Palha","P",89.9],["997119703","Saia Beily","Palha","M",89.9],["997119704","Saia Beily","Palha","G",89.9],["997119709","Saia Beily","Bordô","P",89.9],["997119710","Saia Beily","Bordô","M",89.9],["997119711","Saia Beily","Bordô","G",89.9],["997119716","Saia Beily","Marrom Liso","P",89.9],["997119717","Saia Beily","Marrom Liso","M",89.9],["997119718","Saia Beily","Marrom Liso","G",89.9],["997120001","Camiseta Emma","Oliva","P",79.9],["997120002","Camiseta Emma","Oliva","M",79.9],["997120003","Camiseta Emma","Oliva","G",79.9],["997120005","Camiseta Emma","Chocolate","P",79.9],["997120006","Camiseta Emma","Chocolate","M",79.9],["997120007","Camiseta Emma","Chocolate","G",79.9],["997119796","Camisa Stella","Branco","P",119.9],["997119797","Camisa Stella","Branco","M",119.9],["997119798","Camisa Stella","Branco","G",119.9],["997119804","Camisa Stella","Preto","P",119.9],["997119805","Camisa Stella","Preto","M",119.9],["997119806","Camisa Stella","Preto","G",119.9],["997120232","Calça Mom Black","Preto","36",139.9],["997120233","Calça Mom Black","Preto","38",139.9],["997120234","Calça Mom Black","Preto","40",139.9],["997120235","Calça Mom Black","Preto","42",139.9],["997120236","Calça Mom Black","Preto","44",139.9],["997120187","Tricô Grey","Marrom","P/M",119.9],["997120188","Tricô Grey","Marrom","G/GG",119.9],["997120394","Regata Kate","Off White","P",49.9],["997120395","Regata Kate","Off White","M",49.9],["997120396","Regata Kate","Off White","G",49.9],["997120398","Regata Kate","Marinho","P",49.9],["997120399","Regata Kate","Marinho","M",49.9],["997120400","Regata Kate","Marinho","G",49.9],["997120402","Regata Kate","Preto","P",49.9],["997120403","Regata Kate","Preto","M",49.9],["997120404","Regata Kate","Preto","G",49.9],["997120406","Regata Kate","Doce de Leite","P",49.9],["997120407","Regata Kate","Doce de Leite","M",49.9],["997120408","Regata Kate","Doce de Leite","G",49.9],["997120410","Regata Kate","Marrom","P",49.9],["997120411","Regata Kate","Marrom","M",49.9],["997120412","Regata Kate","Marrom","G",49.9],["997120296","Shorts Cetim","Preto","P",119.9],["997120297","Shorts Cetim","Preto","M",119.9],["997120299","Shorts Cetim","Cherry","P",119.9],["997120300","Shorts Cetim","Cherry","M",119.9],["997120307","Blusa Tule Mandi","Poa Branco","P",59.9],["997120308","Blusa Tule Mandi","Poa Branco","M",59.9],["997120446","Calça Verona","Marrom","P",139.9],["997120447","Calça Verona","Marrom","M",139.9],["997120448","Calça Verona","Marrom","G",139.9],["997120021","Polo Carter","Cherry","P",139.9],["997120022","Polo Carter","Cherry","M",139.9],["997120023","Polo Carter","Cherry","G",139.9],["997120029","Polo Carter","Off White","P",139.9],["997120030","Polo Carter","Off White","M",139.9],["997120031","Polo Carter","Off White","G",139.9],["997120264","Básica Segunda Pele","Cinza","M",49.9],["997120265","Básica Segunda Pele","Cinza","G",49.9],["997120822","Saia Couro Loren","Preto","P",119.9],["997120823","Saia Couro Loren","Preto","M",119.9],["997120824","Saia Couro Loren","Preto","G",119.9],["997120826","Saia Couro Loren","Oliva","P",119.9],["997120827","Saia Couro Loren","Oliva","M",119.9],["997120828","Saia Couro Loren","Oliva","G",119.9],["997120830","Saia Couro Loren","Camel","P",119.9],["997120831","Saia Couro Loren","Camel","M",119.9],["997120832","Saia Couro Loren","Camel","G",119.9],["997120839","Tricô Leona","Preto","P",119.9],["997120840","Tricô Leona","Preto","M",119.9],["997120841","Tricô Leona","Preto","G",119.9],["997120842","Tricô Leona","Preto","GG",119.9],["997120844","Tricô Leona","Marrom","P",119.9],["997120845","Tricô Leona","Marrom","M",119.9],["997120846","Tricô Leona","Marrom","G",119.9],["997120847","Tricô Leona","Marrom","GG",119.9],["997120849","Tricô Leona","Verde","P",119.9],["997120850","Tricô Leona","Verde","M",119.9],["997120851","Tricô Leona","Verde","G",119.9],["997120852","Tricô Leona","Verde","GG",119.9],["997120859","Tricô Leona","Caqui","P",119.9],["997120860","Tricô Leona","Caqui","M",119.9],["997120861","Tricô Leona","Caqui","G",119.9],["997120862","Tricô Leona","Caqui","GG",119.9],["997120885","Calça Jeans Savana","Lavagem Clara","36",199.0],["997120886","Calça Jeans Savana","Lavagem Clara","38",199.0],["997120887","Calça Jeans Savana","Lavagem Clara","40",199.0],["997120888","Calça Jeans Savana","Lavagem Clara","42",199.0],["997120889","Calça Jeans Savana","Lavagem Clara","44",199.0],["997121028","Calça Suede","Camel","P",169.9],["997121029","Calça Suede","Camel","M",169.9],["997121030","Calça Suede","Camel","G",169.9],["997120920","Tricô Lumi","Marrom","G1",99.0],["997120921","Tricô Lumi","Marrom","G2",99.0],["997120922","Tricô Lumi","Marrom","G3",99.0],["997121054","Calça Suede Ref 0.2","Marrom","P",169.9],["997121055","Calça Suede Ref 0.2","Marrom","M",169.9],["997121056","Calça Suede Ref 0.2","Marrom","G",169.9],["997121062","Calça Suede Ref 0.2","Camel","P",169.9],["997121063","Calça Suede Ref 0.2","Camel","M",169.9],["997121064","Calça Suede Ref 0.2","Camel","G",169.9],["997120052","Blusa Ciara","Marrom","P",59.9],["997120053","Blusa Ciara","Marrom","M",59.9],["997121071","Blusa Ciara","Marrom","G",59.9],["997120055","Blusa Ciara","Doce de Leite","P",59.9],["997120056","Blusa Ciara","Doce de Leite","M",59.9],["997120045","Blusa Ciara","Marinho","P",59.9],["997120046","Blusa Ciara","Marinho","M",59.9],["997121205","Camisa Stella","Terracota","P",119.9],["997121206","Camisa Stella","Terracota","M",119.9],["997121207","Camisa Stella","Terracota","G",119.9],["997121122","Tricotin Básico","Nude","P",79.9],["997121123","Tricotin Básico","Nude","M",79.9],["997121124","Tricotin Básico","Nude","G",79.9],["997120074","Camisa Xadrez","Café","P",119.9],["997120075","Camisa Xadrez","Café","M",119.9],["997120076","Camisa Xadrez","Café","G",119.9],["997120087","Camisa Xadrez","Café","GG",119.9],["997120082","Camisa Xadrez","Caramelo","P",119.9],["997120083","Camisa Xadrez","Caramelo","M",119.9],["997120084","Camisa Xadrez","Caramelo","G",119.9],["997120085","Camisa Xadrez","Caramelo","GG",119.9],["997119995","Colete Tricô Vera","Verde","Único",169.9],["997119999","Colete Tricô Vera","Cherry","Único",169.9],["997121224","Saia Jeans Harlei","Cru","36",129.9],["997121225","Saia Jeans Harlei","Cru","38",129.9],["997121226","Saia Jeans Harlei","Cru","40",129.9],["997121227","Saia Jeans Harlei","Cru","42",129.9],["997121248","Blusa Moletom Urban","Preto","P",107.91],["997121246","Blusa Moletom Urban","Preto","M",107.91],["997121247","Blusa Moletom Urban","Preto","G",107.91],["997121256","Blusa Moletom Urban","Choco","P",107.91],["997121254","Blusa Moletom Urban","Choco","M",107.91],["997121255","Blusa Moletom Urban","Choco","G",107.91],["997121268","Blusa Moletom Urban","Marinho","P",107.91],["997121266","Blusa Moletom Urban","Marinho","M",107.91],["997121267","Blusa Moletom Urban","Marinho","G",107.91],["997121008","Calça Soffi Compact","Palha","P",129.9],["997121009","Calça Soffi Compact","Palha","M",129.9],["997121010","Calça Soffi Compact","Palha","G",129.9],["997121012","Calça Soffi Compact","Cherry","P",129.9],["997121013","Calça Soffi Compact","Cherry","M",129.9],["997121014","Calça Soffi Compact","Cherry","G",129.9],["997121016","Calça Soffi Compact","Preto","P",129.9],["997121017","Calça Soffi Compact","Preto","M",129.9],["997121018","Calça Soffi Compact","Preto","G",129.9],["997121282","Blusa Cloe","Off White","P",59.9],["997121283","Blusa Cloe","Off White","M",59.9],["997121288","Blusa Cloe","Doce De Leite","P",59.9],["997121289","Blusa Cloe","Doce De Leite","M",59.9],["997121303","Calça Once Barrel","Animal Print","34",229.9],["997121304","Calça Once Barrel","Animal Print","36",229.9],["997121305","Calça Once Barrel","Animal Print","38",229.9],["997121306","Calça Once Barrel","Animal Print","40",229.9],["997121307","Calça Once Barrel","Animal Print","42",229.9],["997121308","Calça Once Barrel","Animal Print","44",229.9],["997121326","Blusa Moletom Soho","Choco","P",107.91],["997121327","Blusa Moletom Soho","Choco","M",107.91],["997121328","Blusa Moletom Soho","Choco","G",107.91],["997121330","Blusa Moletom Soho","Chumbo","P",107.91],["997121331","Blusa Moletom Soho","Chumbo","M",107.91],["997121332","Blusa Moletom Soho","Chumbo","G",107.91],["997121338","Blusa Moletom Soho","Cinza","P",107.91],["997121339","Blusa Moletom Soho","Cinza","M",107.91],["997121340","Blusa Moletom Soho","Cinza","G",107.91],["997121342","Blusa Moletom Soho","Preto","P",107.91],["997121343","Blusa Moletom Soho","Preto","M",107.91],["997121344","Blusa Moletom Soho","Preto","G",107.91],["997121352","Blusa Moletom Soho","Marinho","P",107.91],["997121353","Blusa Moletom Soho","Marinho","M",107.91],["997121354","Blusa Moletom Soho","Marinho","G",107.91],["997121346","Calça Jeans Aurea","","36",179.9],["997121347","Calça Jeans Aurea","","38",179.9],["997121348","Calça Jeans Aurea","","40",179.9],["997121349","Calça Jeans Aurea","","42",179.9],["997121350","Calça Jeans Aurea","","44",179.9],["997121356","Calça Mom Gray","Estonado","36",189.9],["997121357","Calça Mom Gray","Estonado","38",189.9],["997121358","Calça Mom Gray","Estonado","40",189.9],["997121359","Calça Mom Gray","Estonado","42",189.9],["997121360","Calça Mom Gray","Estonado","44",189.9],["997121190","Blusa Renda Celina","Caqui","P",69.9],["997121191","Blusa Renda Celina","Caqui","M",69.9],["997121192","Blusa Renda Celina","Caqui","G",69.9],["997121372","Vestido Paisley Chiffon","Verde","P",189.9],["997121373","Vestido Paisley Chiffon","Verde","M",189.9],["997121374","Vestido Paisley Chiffon","Verde","G",189.9],["997121376","Vestido Paisley Chiffon","Nude","P",189.9],["997121377","Vestido Paisley Chiffon","Nude","M",189.9],["997121378","Vestido Paisley Chiffon","Nude","G",189.9],["997121364","Bata Misha","Preto","P",119.9],["997121365","Bata Misha","Preto","M",119.9],["997121366","Bata Misha","Preto","G",119.9],["997121368","Bata Misha","Marrom","P",119.9],["997121369","Bata Misha","Marrom","M",119.9],["997121370","Bata Misha","Marrom","G",119.9],["997119790","Saia Vic","Preto","Único",99.0],["997121593","Calça Capri","Preto","P",119.9],["997121594","Calça Capri","Preto","M",119.9],["997121595","Calça Capri","Preto","G",119.9],["997121597","Calça Capri","Marrom","P",119.9],["997121598","Calça Capri","Marrom","M",119.9],["997121599","Calça Capri","Marrom","G",119.9],["997121601","Calça Aladim","Preto","P",159.9],["997121602","Calça Aladim","Preto","M",159.9],["997121603","Calça Aladim","Preto","G",159.9],["997121605","Calça Aladim","Off White","P",159.9],["997121606","Calça Aladim","Off White","M",159.9],["997121607","Calça Aladim","Off White","G",159.9],["997121609","Calça Aladim","Rosa Claro","P",159.9],["997121610","Calça Aladim","Rosa Claro","M",159.9],["997121611","Calça Aladim","Rosa Claro","G",159.9],["997121506","Bata Dulce Poá","Preto","P",119.9],["997121507","Bata Dulce Poá","Preto","M",119.9],["997121508","Bata Dulce Poá","Preto","G",119.9],["997121510","Bata Dulce Poá","Off White","P",119.9],["997121511","Bata Dulce Poá","Off White","M",119.9],["997121512","Bata Dulce Poá","Off White","G",119.9],["997121479","Calça Jeans Polka","Preto","34",249.9],["997121480","Calça Jeans Polka","Preto","36",249.9],["997121481","Calça Jeans Polka","Preto","38",249.9],["997121482","Calça Jeans Polka","Preto","40",249.9],["997121483","Calça Jeans Polka","Preto","42",249.9],["997121484","Calça Jeans Polka","Preto","44",249.9],["997121617","Bata Tricô Peplum","Marrom","ÚNICO",99.0],["997121629","Calça Jeans Reta Zoe","Lavagem Média","36",189.9],["997121630","Calça Jeans Reta Zoe","Lavagem Média","38",189.9],["997121631","Calça Jeans Reta Zoe","Lavagem Média","40",189.9],["997121632","Calça Jeans Reta Zoe","Lavagem Média","42",189.9],["997121633","Calça Jeans Reta Zoe","Lavagem Média","44",189.9],["997121757","Blusa Claris","Doce De Leite","M",49.9],["997121758","Blusa Claris","Doce De Leite","P",49.9],["997121756","Blusa Claris","Doce De Leite","G",49.9],["997121668","Jeans Ozzy Estonada","Preto","36",189.9],["997121669","Jeans Ozzy Estonada","Preto","38",189.9],["997121670","Jeans Ozzy Estonada","Preto","40",189.9],["997121671","Jeans Ozzy Estonada","Preto","42",189.9],["997121672","Jeans Ozzy Estonada","Preto","44",189.9],["997121455","Conjunto Denin","Lavagem Escura","P",289.9],["997121456","Conjunto Denin","Lavagem Escura","M",289.9],["997121457","Conjunto Denin","Lavagem Escura","G",289.9],["997121459","Conjunto Denin","Lavagem Clara","P",289.9],["997121460","Conjunto Denin","Lavagem Clara","M",289.9],["997121461","Conjunto Denin","Lavagem Clara","G",289.9],["997121548","Conjunto Malone","Lavagem Escura","P",289.9],["997121549","Conjunto Malone","Lavagem Escura","M",289.9],["997121550","Conjunto Malone","Lavagem Escura","G",289.9],["997121552","Conjunto Malone","Lavagem Clara","P",289.9],["997121553","Conjunto Malone","Lavagem Clara","M",289.9],["997121554","Conjunto Malone","Lavagem Clara","G",289.9],["997121518","Regata Tricô Amélie","Preto","ÚNICO",49.9],["997121520","Regata Tricô Amélie","Bege","ÚNICO",49.9],["997121522","Regata Tricô Amélie","Azul","ÚNICO",49.9],["997121524","Regata Tricô Amélie","Off White","ÚNICO",49.9],["997121526","Regata Tricô Amélie","Amarelo","ÚNICO",49.9],["997121714","Blusa Renda Myne","Rosa Claro","P",119.9],["997121715","Blusa Renda Myne","Rosa Claro","M",119.9],["997121723","Blusa Renda Myne","Caqui","P",119.9],["997121724","Blusa Renda Myne","Caqui","M",119.9],["997121766","Conjunto Salina","Amarelo","P",229.0],["997121767","Conjunto Salina","Amarelo","M",229.0],["997121769","Conjunto Salina","Marrom","P",229.0],["997121770","Conjunto Salina","Marrom","M",229.0],["997121772","Calça Jeans Mozy","Lavagem Média","36",219.9],["997121773","Calça Jeans Mozy","Lavagem Média","38",219.9],["997121774","Calça Jeans Mozy","Lavagem Média","40",219.9],["997121775","Calça Jeans Mozy","Lavagem Média","42",219.9],["997121652","Shorts Saia Zara","Branco","P",159.9],["997121653","Shorts Saia Zara","Branco","M",159.9],["997121654","Shorts Saia Zara","Branco","G",159.9],["997121664","Shorts Saia Zara","Nude","P",159.9],["997121665","Shorts Saia Zara","Nude","M",159.9],["997121666","Shorts Saia Zara","Nude","G",159.9],["997121795","Shorts Hot Alfaiataria","Preto","P",139.9],["997121796","Shorts Hot Alfaiataria","Preto","M",139.9],["997121798","Shorts Hot Alfaiataria","Off White","P",139.9],["997121799","Shorts Hot Alfaiataria","Off White","M",139.9],["997121801","Shorts Hot Alfaiataria","Marrom","P",139.9],["997121802","Shorts Hot Alfaiataria","Marrom","M",139.9],["997121532","Regata Angel","Off White","P",49.9],["997121533","Regata Angel","Off White","M",49.9],["997121534","Regata Angel","Off White","G",49.9],["997121536","Regata Angel","Azul","P",49.9],["997121537","Regata Angel","Azul","M",49.9],["997121538","Regata Angel","Azul","G",49.9],["997121544","Regata Angel","Cinza","P",49.9],["997121545","Regata Angel","Cinza","M",49.9],["997121546","Regata Angel","Cinza","G",49.9],["997121416","T-Shirt Le Mond","Off White","P",79.9],["997121417","T-Shirt Le Mond","Off White","M",79.9],["997121407","T-Shirt Bonjour","Off White","P",79.9],["997121408","T-Shirt Bonjour","Off White","M",79.9],["997121726","Vestido Siena Estampado","Rosa","P",159.9],["997121727","Vestido Siena Estampado","Rosa","M",159.9],["997121728","Vestido Siena Estampado","Rosa","G",159.9],["997121730","Vestido Siena Estampado","Preto","P",159.9],["997121731","Vestido Siena Estampado","Preto","M",159.9],["997121732","Vestido Siena Estampado","Preto","G",159.9],["997121734","Vestido Siena Estampado","Azul","P",159.9],["997121735","Vestido Siena Estampado","Azul","M",159.9],["997121736","Vestido Siena Estampado","Azul","G",159.9],["997121486","Saia Renda Celine","Preto","P",119.9],["997121487","Saia Renda Celine","Preto","M",119.9],["997121488","Saia Renda Celine","Preto","G",119.9],["997121490","Saia Renda Celine","Rosa","P",119.9],["997121491","Saia Renda Celine","Rosa","M",119.9],["997121492","Saia Renda Celine","Rosa","G",119.9],["997121494","Saia Renda Celine","Azul Claro","P",119.9],["997121495","Saia Renda Celine","Azul Claro","M",119.9],["997121496","Saia Renda Celine","Azul Claro","G",119.9],["997121498","Saia Renda Celine","Off White","P",119.9],["997121499","Saia Renda Celine","Off White","M",119.9],["997121500","Saia Renda Celine","Off White","G",119.9],["997121502","Saia Renda Celine","Marrom","P",119.9],["997121503","Saia Renda Celine","Marrom","M",119.9],["997121504","Saia Renda Celine","Marrom","G",119.9],["997121810","Blusa De Renda Kansas","Preto","P",119.9],["997121811","Blusa De Renda Kansas","Preto","M",119.9],["997121812","Blusa De Renda Kansas","Preto","G",119.9],["997121822","Saia Renda Kansas","Preto","P",129.9],["997121823","Saia Renda Kansas","Preto","M",129.9],["997121824","Saia Renda Kansas","Preto","G",129.9],["997121826","Saia Renda Kansas","Off White","P",129.9],["997121827","Saia Renda Kansas","Off White","M",129.9],["997121828","Saia Renda Kansas","Off White","G",129.9],["997121830","Saia Renda Kansas","Caqui","P",129.9],["997121831","Saia Renda Kansas","Caqui","M",129.9],["997121832","Saia Renda Kansas","Caqui","G",129.9],["997121901","Blusa Basic Sunny","Off White","P",79.9],["997121902","Blusa Basic Sunny","Off White","M",79.9],["997121903","Blusa Basic Sunny","Off White","G",79.9],["997121923","Regata Ibiza","Preto","P",119.0],["997121924","Regata Ibiza","Preto","M",119.0],["997121925","Regata Ibiza","Preto","G",119.0],["997121927","Regata Ibiza","Marrom","P",119.0],["997121928","Regata Ibiza","Marrom","M",119.0],["997121929","Regata Ibiza","Marrom","G",119.0],["997121935","Regata Ibiza","Branco","P",119.0],["997121936","Regata Ibiza","Branco","M",119.0],["997121937","Regata Ibiza","Branco","G",119.0],["997121939","Blusa Renda Ayla","Preto","P",119.9],["997121940","Blusa Renda Ayla","Preto","M",119.9],["997121941","Blusa Renda Ayla","Preto","G",119.9],["997121943","Blusa Renda Ayla","Marrom","P",119.9],["997121944","Blusa Renda Ayla","Marrom","M",119.9],["997121945","Blusa Renda Ayla","Marrom","G",119.9],["997121947","Blusa Renda Ayla","Branco","P",119.9],["997121948","Blusa Renda Ayla","Branco","M",119.9],["997121949","Blusa Renda Ayla","Branco","G",119.9],["997121873","Calça Solei","Palha","P",139.9],["997121874","Calça Solei","Palha","M",139.9],["997121875","Calça Solei","Palha","G",139.9],["997122008","T-Shirt Cool","Off white","P",79.9],["997122009","T-Shirt Cool","Off white","M",79.9],["997122010","T-Shirt Cool","Off white","G",79.9],["997121422","T-Shirt Dog Poa","Off White","P",79.9],["997121423","T-Shirt Dog Poa","Off White","M",79.9],["997121995","Blazer Robbines","Areia","P",319.9],["997121996","Blazer Robbines","Areia","M",319.9],["997121997","Blazer Robbines","Areia","G",319.9],["997121889","Regata Ribana Lumi","Chumbo","P",39.9],["997121890","Regata Ribana Lumi","Chumbo","M",39.9],["997121891","Regata Ribana Lumi","Chumbo","G",39.9],["997122048","Calça Jeans Colt","Lavagem Escura","36",189.0],["997122049","Calça Jeans Colt","Lavagem Escura","38",189.0],["997122050","Calça Jeans Colt","Lavagem Escura","40",189.0],["997122051","Calça Jeans Colt","Lavagem Escura","42",189.0],["997122052","Calça Jeans Colt","Lavagem Escura","44",189.0],["997122045","Shorts Hot Alfaiataria","Bege","P",139.9],["997122046","Shorts Hot Alfaiataria","Bege","M",139.9],["997122000","Jaqueta Zaion- Cherry","","P",369.0],["997122001","Jaqueta Zaion- Cherry","","M",369.0],["997122002","Jaqueta Zaion- Cherry","","G",369.0],["997122004","Jaqueta Zaion","Marrom","P",369.0],["997122005","Jaqueta Zaion","Marrom","M",369.0],["997122006","Jaqueta Zaion","Marrom","G",369.0],["997122054","Calça Jeans Stone","Lavagem Clara","36",189.0],["997122055","Calça Jeans Stone","Lavagem Clara","38",189.0],["997122056","Calça Jeans Stone","Lavagem Clara","40",189.0],["997122057","Calça Jeans Stone","Lavagem Clara","42",189.0],["997122058","Calça Jeans Stone","Lavagem Clara","44",189.0],["997122088","Calça Jeans Fancini","Lavagem Média","36",189.9],["997122089","Calça Jeans Fancini","Lavagem Média","38",189.9],["997122090","Calça Jeans Fancini","Lavagem Média","40",189.9],["997122091","Calça Jeans Fancini","Lavagem Média","42",189.9],["997122092","Calça Jeans Fancini","Lavagem Média","44",189.9],["997122149","Short Bay","Azul Claro","P",129.9],["997122150","Short Bay","Azul Claro","M",129.9],["997122153","Short Bay","Preto","P",129.9],["997122154","Short Bay","Preto","M",129.9],["997122157","Short Bay","Areia","P",129.9],["997122158","Short Bay","Areia","M",129.9],["997122161","Short Bay","Caqui","P",129.9],["997122162","Short Bay","Caqui","M",129.9],["997122167","Blazer Olsen -Areia","","P",179.9],["997122168","Blazer Olsen -Areia","","M",179.9],["997122169","Blazer Olsen -Areia","","G",179.9],["997122170","Blazer Olsen -Areia","","GG",179.9],["997122172","Blazer Olsen -Vermelho","","P",179.9],["997122173","Blazer Olsen -Vermelho","","M",179.9],["997122174","Blazer Olsen -Vermelho","","G",179.9],["997122175","Blazer Olsen -Vermelho","","GG",179.9],["997122177","Blazer Olsen -Azul Claro","","P",179.9],["997122178","Blazer Olsen -Azul Claro","","M",179.9],["997122179","Blazer Olsen -Azul Claro","","G",179.9],["997122180","Blazer Olsen -Azul Claro","","GG",179.9],["997122182","Blazer Olsen -Rosa Claro","","P",179.9],["997122183","Blazer Olsen -Rosa Claro","","M",179.9],["997122184","Blazer Olsen -Rosa Claro","","G",179.9],["997122185","Blazer Olsen -Rosa Claro","","GG",179.9],["997122107","Blusa Cetim Fendi","Champanhe","P",89.9],["997122108","Blusa Cetim Fendi","Champanhe","M",89.9],["997122109","Blusa Cetim Fendi","Champanhe","G",89.9],["997122111","Blusa Cetim Fendi","Off White","P",89.9],["997122112","Blusa Cetim Fendi","Off White","M",89.9],["997122113","Blusa Cetim Fendi","Off White","G",89.9],["997122119","Blusa Cetim Fendi","Amarelo","P",89.9],["997122120","Blusa Cetim Fendi","Amarelo","M",89.9],["997122121","Blusa Cetim Fendi","Amarelo","G",89.9],["997122123","Blusa Cetim Fendi","Preto","P",89.9],["997122124","Blusa Cetim Fendi","Preto","M",89.9],["997122125","Blusa Cetim Fendi","Preto","G",89.9],["997122115","Blusa Cetim Fendi","Rosa Claro","P",89.9],["997122116","Blusa Cetim Fendi","Rosa Claro","M",89.9],["997122117","Blusa Cetim Fendi","Rosa Claro","G",89.9],["997122197","Vestido Coraline","Preto","G",189.9],["997122199","Vestido Coraline","Preto","M",189.9],["997122200","Vestido Coraline","Preto","P",189.9],["997122204","Vestido Coraline","Marinho","P",189.9],["997122205","Vestido Coraline","Marinho","M",189.9],["997122206","Vestido Coraline","Marinho","G",189.9],["997122289","Cinto Faixa","Preto","UNICO",49.9],["997122250","Blusa Renda Luna","Off White","P",139.0],["997122251","Blusa Renda Luna","Off White","M",139.0],["997122252","Blusa Renda Luna","Off White","G",139.0],["997122254","Blusa Renda Luna","Azul","P",139.0],["997122255","Blusa Renda Luna","Azul","M",139.0],["997122256","Blusa Renda Luna","Azul","G",139.0],["997122262","Blusa Renda Luna","Preto","P",139.0],["997122263","Blusa Renda Luna","Preto","M",139.0],["997122264","Blusa Renda Luna","Preto","G",139.0],["997122278","Calça Jeans Max","Alicia","36",198.0],["997122279","Calça Jeans Max","Alicia","38",198.0],["997122280","Calça Jeans Max","Alicia","40",198.0],["997122281","Calça Jeans Max","Alicia","42",198.0],["997122282","Calça Jeans Max","Alicia","44",198.0],["997122284","Calça Jeans","Kendal","36",219.0],["997122285","Calça Jeans","Kendal","38",219.0],["997122286","Calça Jeans","Kendal","40",219.0],["997122287","Calça Jeans","Kendal","42",219.0],["997122272","Calça Jeans","Ellis","36",189.0],["997122273","Calça Jeans","Ellis","38",189.0],["997122274","Calça Jeans","Ellis","40",189.0],["997122275","Calça Jeans","Ellis","42",189.0],["997122276","Calça Jeans","Ellis","44",189.0],["997122352","Body Fendi Manga Curta","Laranja","ÚNICO",79.0],["997122345","Bermuda Jeans","Malta","34",139.0],["997122346","Bermuda Jeans","Malta","36",139.0],["997122347","Bermuda Jeans","Malta","38",139.0],["997122348","Bermuda Jeans","Malta","40",139.0],["997122349","Bermuda Jeans","Malta","42",139.0],["997122350","Bermuda Jeans","Malta","44",139.0],["20","Calça Solar","Rosa Queimado","P",119.9],["21","Calça Solar","Rosa Queimado","M",119.9],["22","Calça Solar","Rosa Queimado","G",119.9],["18","Camisa Solar","Amarelo","Único",119.9],["14","Calça Solar","Amarelo","P",119.9],["15","Calça Solar","Amarelo","M",119.9],["16","Calça Solar","Amarelo","G",119.9],["12","Camisa Solar","Palha","Único",119.9],["08","Calça Solar","Palha","P",119.9],["09","Calça Solar","Palha","M",119.9],["10","Calça Solar","Palha","G",119.9],["41","Saia Anay","Poá Branco","Único",139.0],["997122378","Calça Urban Risca de Giz","Preto","P",139.0],["997122379","Calça Urban Risca de Giz","Preto","M",139.0],["997122380","Calça Urban Risca de Giz","Preto","G",139.0],["997122382","Calça Urban Risca de Giz","Azul","P",139.0],["997122383","Calça Urban Risca de Giz","Azul","M",139.0],["997122384","Calça Urban Risca de Giz","Azul","G",139.0],["997122386","Calça Urban Risca de Giz","Fendi","P",139.0],["997122387","Calça Urban Risca de Giz","Fendi","M",139.0],["997122388","Calça Urban Risca de Giz","Fendi","G",139.0],["997122226","Short Alfaiataria Savoy","Preto","P",119.9],["997122227","Short Alfaiataria Savoy","Preto","M",119.9],["997122228","Short Alfaiataria Savoy","Preto","G",119.9],["997122230","Short Alfaiataria Savoy","Off White","P",119.9],["997122231","Short Alfaiataria Savoy","Off White","M",119.9],["997122232","Short Alfaiataria Savoy","Off White","G",119.9],["997122234","Short Alfaiataria Savoy","Marinho","P",119.9],["997122235","Short Alfaiataria Savoy","Marinho","M",119.9],["997122236","Short Alfaiataria Savoy","Marinho","G",119.9],["997122238","Short Alfaiataria Savoy","Café","P",119.9],["997122239","Short Alfaiataria Savoy","Café","M",119.9],["997122240","Short Alfaiataria Savoy","Café","G",119.9],["997122396","Blusa Cleo","Rosa","M",49.9],["997122397","Blusa Cleo","Rosa","G",49.9],["997122399","Blusa Cleo","Vermelho","M",49.9],["997122400","Blusa Cleo","Vermelho","G",49.9],["997122402","Blusa Cleo","Palha","M",49.9],["997122403","Blusa Cleo","Palha","G",49.9],["997122417","Calça Cargo","Caqui","P",189.0],["997122418","Calça Cargo","Caqui","M",189.0],["997122419","Calça Cargo","Caqui","G",189.0],["997122421","Calça Cargo","Off White","P",189.0],["997122422","Calça Cargo","Off White","M",189.0],["997122423","Calça Cargo","Off White","G",189.0],["997122440","Blusa Joy","Vermelho","P",59.9],["997122441","Blusa Joy","Vermelho","M",59.9],["997122443","Blusa Joy -Palha","","P",59.9],["997122444","Blusa Joy -Palha","","M",59.9],["997122426","Calça Jeans Stripes","","34",249.0],["997122427","Calça Jeans Stripes","","36",249.0],["997122428","Calça Jeans Stripes","","38",249.0],["997122429","Calça Jeans Stripes","","40",249.0],["997122430","Calça Jeans Stripes","","42",249.0],["997122431","Calça Jeans Stripes","","44",249.0],["997122464","Calça Dotie","Bege","P",159.9],["997122465","Calça Dotie","Bege","M",159.9],["997122466","Calça Dotie","Bege","G",159.9],["997122472","Calça Dotie","Preto","P",159.9],["997122473","Calça Dotie","Preto","M",159.9],["997122474","Calça Dotie","Preto","G",159.9],["997122468","Calça Dotie","Off White","P",159.9],["997122469","Calça Dotie","Off White","M",159.9],["997122470","Calça Dotie","Off White","G",159.9],["997122458","Regata Kendal","Rosa","M",59.9],["997122459","Regata Kendal","Rosa","G",59.9],["997122446","Regata Kendal","Off White","M",59.9],["997122447","Regata Kendal","Off White","G",59.9],["997122449","Regata Kendal","Preto","M",59.9],["997122450","Regata Kendal","Preto","G",59.9],["997122452","Regata Kendal","Vermelho","M",59.9],["997122453","Regata Kendal","Vermelho","G",59.9],["997122455","Regata Kendal","Palha","M",59.9],["997122456","Regata Kendal","Palha","G",59.9],["997122461","Regata Kendal","Amarelo","M",59.9],["997122462","Regata Kendal","Amarelo","G",59.9],["997122434","Calça Jeans Chelsea","","36",229.0],["997122435","Calça Jeans Chelsea","","38",229.0],["997122436","Calça Jeans Chelsea","","40",229.0],["997122437","Calça Jeans Chelsea","","42",229.0],["997122438","Calça Jeans Chelsea","","44",229.0],["997122480","Calça Jeans Zaya","Marrom","34",249.0],["997122481","Calça Jeans Zaya","Marrom","36",249.0],["997122482","Calça Jeans Zaya","Marrom","38",249.0],["997122483","Calça Jeans Zaya","Marrom","40",249.0],["997122484","Calça Jeans Zaya","Marrom","42",249.0],["997122485","Calça Jeans Zaya","Marrom","44",249.0],["997122487","Calça Jeans Zaya","Cinza","34",249.0],["997122488","Calça Jeans Zaya","Cinza","36",249.0],["997122489","Calça Jeans Zaya","Cinza","38",249.0],["997122490","Calça Jeans Zaya","Cinza","40",249.0],["997122491","Calça Jeans Zaya","Cinza","42",249.0],["997122492","Calça Jeans Zaya","Cinza","44",249.0],["997122494","T-Shirt Chilli","Off White","Único",79.9],["997122498","Body Livia","Vermelho","P",49.9],["997122499","Body Livia","Vermelho","M",49.9],["997122501","Body Livia","Rosa","P",49.9],["997122502","Body Livia","Rosa","M",49.9],["997122504","Body Livia","Amarelo","P",49.9],["997122505","Body Livia","Amarelo","M",49.9],["997122507","Body Livia","Off White","P",49.9],["997122508","Body Livia","Off White","M",49.9],["997122518","Shorts Jeans Hopi","","36",139.9],["997122519","Shorts Jeans Hopi","","38",139.9],["997122520","Shorts Jeans Hopi","","40",139.9],["997122521","Shorts Jeans Hopi","","42",139.9],["997122522","Shorts Jeans Hopi","","44",139.9],["997122524","Camisaria Ella Listrada","Rosa","ÚNICO",119.9],["997122526","Camisaria Ella Listrada","Azul","ÚNICO",119.9],["997122528","Shorts Ella Listrado","Rosa","P",59.9],["997122529","Shorts Ella Listrado","Rosa","M",59.9],["997122530","Shorts Ella Listrado","Rosa","G",59.9],["997122532","Shorts Ella Listrado","Azul","P",59.9],["997122533","Shorts Ella Listrado","Azul","M",59.9],["997122534","Shorts Ella Listrado","Azul","G",59.9]].map(function(a){
+    var label = clean([a[1],a[2],a[3]].join(" "));
+    return {sku:a[0], label:label, preco:a[4], k:norm(a[0]+" "+label)};
+  });
+  var LOGO = document.querySelector(".brand img").src;
+  var SELLERS = ["Shirley","Kamilla","Ana Júlia","Talita","Geovana Regina","Isabella","Milena","Emili","Geovana Aguiar","Rebeca","Dayanne","Eliane"];
+  var WHATS_SELLER = "Geovana Aguiar";
+  var REASONS = ["Tamanho","Modelo ou cor"];
+  var METHODS = [{id:"pix",nome:"Pix"},{id:"debito",nome:"Débito"},{id:"credito",nome:"Crédito"},{id:"dinheiro",nome:"Dinheiro"},{id:"link",nome:"Link"}];
+  var MNAME = {pix:"Pix",debito:"Débito",credito:"Crédito",dinheiro:"Dinheiro",link:"Link de pagamento",vale:"Vale-presente"};
+  var DISC_MAX = 0.05;
+  var now = new Date();
+  function p2(n){ return String(n).padStart(2,"0"); }
+  var DDMM = p2(now.getDate()) + p2(now.getMonth()+1);
+  var TODAY = p2(now.getDate())+"/"+p2(now.getMonth()+1)+"/"+now.getFullYear();
+  var VP_UNTIL = (function(){ var d=new Date(now); d.setMonth(d.getMonth()+3); return p2(d.getDate())+"/"+p2(d.getMonth()+1)+"/"+d.getFullYear(); })();
+  function hhmm(){ var d=new Date(); return p2(d.getHours())+":"+p2(d.getMinutes()); }
+
+  function $(id){ return document.getElementById(id); }
+  function brl(n){ return n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}); }
+  function num(n){ return n.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function r2(n){ return Math.round(n*100)/100; }
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+  function money(t){ var v=parseFloat(String(t).replace(/[^\d,.-]/g,"").replace(/\.(?=\d{3}(\D|$))/g,"").replace(",",".")); return isFinite(v)&&v>=0 ? r2(v) : null; }
+  function sum(list, f){ return r2(list.reduce(function(a,x){ return a+f(x); },0)); }
+  function pick(sku, price){
+    return CATALOG.filter(function(p){return p.sku===sku;})[0] ||
+           CATALOG.filter(function(p){return Math.abs(p.preco-price)<0.005;})[0] || CATALOG[0];
+  }
+  function line(p, qty){ return {sku:p.sku, label:p.label, price:p.preco, qty:qty||1}; }
+  function bk(p, kind, reason){ return {sku:p.sku,label:p.label,value:p.preco,base:p.preco,kind:kind,reason:reason,adj:null}; }
+
+  var P60=pick("997122528",59.9), P60b=pick("997122441",59.9), P50=pick("86113434",49.9),
+      P120a=pick("73505549",119.9), P120b=pick("12376000",119.9), P150=pick("76399244",149.9), P80=pick("78353558",79.9);
+
+  function mk(o){
+    var s = {n:o.n, at:o.at, seller:o.seller, canal:o.canal||"loja", out:o.out||[], vps:[], frete:o.frete||0, back:o.back||[], disc:null,
+             pays:o.pays||[], troco:o.troco||0, refund:null, canceled:null, example:true};
+    var out = sum(s.out,function(l){return l.price*l.qty;}), back = sum(s.back,function(b){return b.value;});
+    s.t = {out:out, vp:0, frete:s.frete, back:back, disc:0, due:r2(out+s.frete-back)};
+    return s;
+  }
+  function seedSales(){
+    return [
+      mk({n:1043, at:"12:10", seller:"Geovana Aguiar", canal:"whats", out:[line(P120b)], frete:12.74, pays:[{m:"link",v:r2(P120b.preco+12.74)}]}),
+      mk({n:1042, at:"11:40", seller:"Isabella", out:[line(P120b)], back:[bk(P120a,"defeito","Defeito")]}),
+      mk({n:1041, at:"11:05", seller:"Shirley", out:[line(P80)], pays:[{m:"dinheiro",v:100}], troco:r2(100-P80.preco)}),
+      mk({n:1040, at:"10:20", seller:"Talita", out:[line(P60)], back:[bk(P50,"troca","Tamanho")], pays:[{m:"pix",v:r2(P60.preco-P50.preco)}]}),
+      mk({n:1039, at:"09:47", seller:"Milena", out:[line(P150)], pays:[{m:"pix",v:P150.preco}]}),
+      mk({n:1038, at:"09:14", seller:"Kamilla", out:[line(P120a),line(P60b)], pays:[{m:"credito",v:r2(P120a.preco+P60b.preco),parc:2}]})
+    ];
+  }
+  function newCart(){ return {out:[], vps:[], back:[], seller:null, canal:"loja", frete:0, disc:null, pays:[], backOpen:false, backMode:"troca", refund:false, refundM:null}; }
+
+  var S;
+  function reset(){
+    S = { seq:1044, uid:1, vpSeq:1, cart:newCart(), sales:seedSales(), vales:[],
+          cash:{open:true, at:"09:02", by:"Milena", float:100, moves:[], counted:{}, closed:null, err:null},
+          view:"sell", last:null, askCancel:null, mv:null };
+  }
+  reset();
+
+  /* ---------- contas ---------- */
+  function totals(c){
+    var out = sum(c.out, function(it){ return it.p.preco*it.qty; });
+    var vp = sum(c.vps, function(v){ return v.v; });
+    var back = sum(c.back, function(it){ return it.value; });
+    var disc = c.disc ? Math.min(c.disc.v, r2(out*DISC_MAX)) : 0;
+    var frete = c.canal==="whats" ? (c.frete||0) : 0;
+    var due = r2(out + vp + frete - back - disc);
+    var paid = sum(c.pays, function(p){ return p.v; });
+    var cash = sum(c.pays.filter(function(p){ return p.m==="dinheiro"; }), function(p){ return p.v; });
+    var troco = due>0 && paid>due ? r2(paid-due) : 0;
+    return {out:out, vp:vp, frete:frete, back:back, disc:disc, due:due, paid:paid, cash:cash, troco:troco,
+            nOut: c.out.reduce(function(a,it){return a+it.qty;},0), hasDef: c.back.some(function(b){ return b.kind==="defeito"; })};
+  }
+  function dayStats(){
+    var st = {n:0, trocas:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, loja:0, whats:0, nWhats:0, vpSold:0, vpUsed:0,
+              backN:0, backV:0, outN:0, outV:0, diff:0, defects:0, refunds:[], discN:0, discV:0, adjs:[], canc:[], lines:[]};
+    S.sales.forEach(function(s){
+      if(s.canceled){ st.canc.push(s); return; }
+      st.n++;
+      var got = 0;
+      s.pays.forEach(function(p){ if(p.m==="vale"){ st.vpUsed = r2(st.vpUsed+p.v); } else { st.by[p.m] = r2(st.by[p.m]+p.v); got = r2(got+p.v); } });
+      if(s.troco){ st.by.dinheiro = r2(st.by.dinheiro - s.troco); got = r2(got - s.troco); }
+      if(s.refund){ st.by[s.refund.m] = r2(st.by[s.refund.m] - s.refund.v); got = r2(got - s.refund.v); st.refunds.push(s); }
+      if(s.canal==="whats"){ st.whats = r2(st.whats+got); st.nWhats++; } else st.loja = r2(st.loja+got);
+      st.vpSold = r2(st.vpSold + s.t.vp);
+      if(s.disc){ st.discN++; st.discV = r2(st.discV + s.t.disc); }
+      if(s.back.length){
+        st.trocas++; st.lines.push({s:s, got:got});
+        st.backN += s.back.length; st.backV = r2(st.backV + s.t.back);
+        st.outN += s.out.reduce(function(a,l){return a+l.qty;},0); st.outV = r2(st.outV + s.t.out);
+        if(got>0) st.diff = r2(st.diff + got);
+        s.back.forEach(function(b){ if(b.kind==="defeito") st.defects++; if(b.adj) st.adjs.push({s:s,b:b}); });
+      }
+    });
+    st.fat = r2(st.by.pix+st.by.debito+st.by.credito+st.by.dinheiro+st.by.link);
+    var sup = sum(S.cash.moves.filter(function(m){return m.t==="suprimento";}), function(m){return m.v;});
+    var san = sum(S.cash.moves.filter(function(m){return m.t==="sangria";}), function(m){return m.v;});
+    st.drawer = r2(S.cash.float + st.by.dinheiro + sup - san);
+    return st;
+  }
+
+  /* ---------- busca ---------- */
+  function search(q, max){
+    var t = norm(q).split(/\s+/).filter(Boolean);
+    if(!t.length) return [];
+    var hits = CATALOG.filter(function(p){ return t.every(function(w){ return p.k.indexOf(w)>=0; }); });
+    hits.sort(function(a,b){ return (b.sku.indexOf(t[0])===0) - (a.sku.indexOf(t[0])===0); });
+    return hits.slice(0, max||8);
+  }
+  function resHTML(list, attr){
+    return list.map(function(p){
+      return '<button type="button" class="res" '+attr+'="'+esc(p.sku)+'"><span><b>'+esc(p.label)+'</b><span class="sub" style="display:block">cód. '+esc(p.sku)+'</span></span><span class="price">'+brl(p.preco)+'</span></button>';
+    }).join("");
+  }
+  function renderResults(){
+    var q = $("q").value.trim(), box = $("results");
+    if(!q){ box.innerHTML=""; return; }
+    var hits = search(q);
+    box.innerHTML = hits.length ? resHTML(hits,"data-add") : '<p class="none">Não achei essa peça.</p>';
+  }
+  function renderBResults(){
+    var q = $("bq").value.trim(), box = $("bresults");
+    if(!q){ box.innerHTML=""; return; }
+    var hits = search(q, 6);
+    box.innerHTML = hits.length ? resHTML(hits,"data-badd") : '<p class="none">Não achei essa peça.</p>';
+  }
+  function bySku(sku){ return CATALOG.filter(function(p){ return p.sku===sku; })[0]; }
+
+  /* ---------- carrinho ---------- */
+  function changed(){ var c=S.cart; c.pays=[]; hideErr(); renderSell(); }
+  function addOut(p){
+    var c=S.cart, ex=c.out.filter(function(it){ return it.p.sku===p.sku; })[0];
+    if(ex) ex.qty++; else c.out.push({id:S.uid++, p:p, qty:1});
+    changed();
+  }
+
+  function renderOut(){
+    var c=S.cart;
+    $("out").innerHTML = c.out.map(function(it){
+      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(it.p.label)+'<span class="sub">cód. '+esc(it.p.sku)+' · '+brl(it.p.preco)+'</span></div>'+
+        '<div class="it-r"><div class="qty"><button type="button" data-q="-1" data-id="'+it.id+'" aria-label="Tirar uma">−</button><span>'+it.qty+'</span>'+
+        '<button type="button" data-q="1" data-id="'+it.id+'" aria-label="Pôr mais uma">+</button></div><span class="price">'+brl(r2(it.p.preco*it.qty))+'</span></div></div></div>';
+    }).join("") + c.vps.map(function(v){
+      return '<div class="it"><div class="it-main"><div class="it-name">Vale-presente<span class="sub">vale até '+VP_UNTIL+'</span></div>'+
+        '<div class="it-r"><span class="price">'+brl(v.v)+'</span><button type="button" class="x" data-vx="'+v.id+'" aria-label="Tirar o vale-presente">×</button></div></div></div>';
+    }).join("");
+  }
+  function renderBack(){
+    var c=S.cart, t=totals(c);
+    $("back-open").hidden = c.backOpen;
+    $("back-body").hidden = !c.backOpen;
+    document.querySelectorAll("#back-mode button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.m===c.backMode)); });
+    $("back-hint").textContent = c.backMode==="troca" ? "A peça volta para o estoque da Loja." : "A peça com defeito não volta para o estoque.";
+    $("back").innerHTML = c.back.map(function(b){
+      var chips = b.kind==="troca" ? '<div class="chips" role="group" aria-label="Motivo">'+REASONS.map(function(r){ return '<button type="button" class="chip" data-reason="'+esc(r)+'" data-id="'+b.id+'" aria-pressed="'+(b.reason===r)+'">'+esc(r)+'</button>'; }).join("")+'</div>' : "";
+      var tag = b.kind==="defeito" ? '<span class="pill warn">defeito · não volta ao estoque</span>' : '<span class="pill ok">troca · volta ao estoque</span>';
+      var adj = b.adj ? '<span class="pill bad">valor mudado</span>' : '';
+      var edit = b.editing ? '<div class="box bad"><p class="t">Mudar o valor fica marcado para o Denis.</p><div class="two">'+
+          '<input class="field" type="text" inputmode="decimal" placeholder="R$" data-adjv="'+b.id+'" aria-label="Novo valor">'+
+          '<input class="field" type="text" placeholder="Motivo" data-adjw="'+b.id+'" aria-label="Motivo"></div>'+
+          '<div class="btns"><button type="button" class="sm danger" data-adjok="'+b.id+'">Mudar valor</button><button type="button" class="sm" data-adjno="'+b.id+'">Voltar</button></div></div>'
+        : '<button type="button" class="alt-link" data-adj="'+b.id+'">Pagou outro valor</button>';
+      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(b.label)+'<span class="sub">cód. '+esc(b.sku)+'</span></div>'+
+        '<div class="it-r"><span class="price neg">− '+brl(b.value)+'</span><button type="button" class="x" data-bx="'+b.id+'" aria-label="Tirar esta peça">×</button></div></div>'+
+        chips+'<div class="tags">'+tag+adj+'</div>'+edit+'</div>';
+    }).join("");
+    $("refund-box").hidden = !t.hasDef;
+    document.querySelectorAll("#refund-way button").forEach(function(b){ b.setAttribute("aria-pressed", String((b.dataset.r==="1")===c.refund)); });
+    $("refund-m").hidden = !(t.hasDef && c.refund);
+    document.querySelectorAll("#refund-m button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.rm===c.refundM)); });
+  }
+  function renderSum(){
+    var c=S.cart, t=totals(c), rows="";
+    rows += '<div class="kv-row"><span>Compra'+(t.nOut?" · "+t.nOut+(t.nOut>1?" peças":" peça"):"")+'</span><b>'+brl(t.out)+'</b></div>';
+    if(t.vp) rows += '<div class="kv-row"><span>Vale-presente</span><b>'+brl(t.vp)+'</b></div>';
+    if(t.frete) rows += '<div class="kv-row"><span>Frete</span><b>'+brl(t.frete)+'</b></div>';
+    if(c.back.length) rows += '<div class="kv-row"><span>'+(t.hasDef && c.back.length===1 ? "Defeito" : "Troca")+' · '+c.back.length+(c.back.length>1?" peças":" peça")+'</span><b class="neg">− '+brl(t.back)+'</b></div>';
+    if(t.disc) rows += '<div class="kv-row"><span>Desconto · '+esc(c.disc.why)+'</span><b class="neg">− '+brl(t.disc)+'</b></div>';
+    $("sum").innerHTML = rows;
+    var lbl=$("due-lbl"), n=$("due"), refunding = t.due<0 && c.refund && t.hasDef;
+    n.classList.toggle("back", t.due<0);
+    if(t.due<0){ lbl.textContent = refunding ? "Devolver à cliente" : "Falta em peças"; n.textContent=brl(-t.due); }
+    else { lbl.textContent="Total"; n.textContent=brl(t.due); }
+    var over=$("over");
+    if(t.due<0 && !refunding){
+      over.innerHTML = '<div class="box warn"><p class="t">A troca tem que ser de valor igual ou maior. Escolha mais '+brl(-t.due)+' em peças.</p></div>'; over.hidden=false;
+    } else { over.hidden=true; over.innerHTML=""; }
+    $("disc-max").textContent = "Desconto de até 5% · no máximo "+brl(r2(t.out*DISC_MAX));
+    $("disc-open").textContent = c.disc ? "Mudar o desconto" : "Desconto";
+    $("disc-open").hidden = !$("disc-box").hidden;
+    $("pay-box").hidden = !(t.due>0);
+    $("finish").textContent = c.back.length ? (t.hasDef && !c.out.length ? "Finalizar devolução" : "Finalizar troca") : "Finalizar venda";
+  }
+  function renderSellers(){
+    var c=S.cart;
+    $("sellers").innerHTML = SELLERS.map(function(x){ return '<button type="button" class="chip" data-v="'+esc(x)+'" aria-pressed="'+(c.seller===x)+'">'+esc(x)+'</button>'; }).join("");
+    document.querySelectorAll("#canal button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.c===c.canal)); });
+    $("frete-box").hidden = c.canal!=="whats";
+  }
+  function renderPays(){
+    var c=S.cart, t=totals(c), rest=r2(t.due-t.paid);
+    $("paybtns").innerHTML = METHODS.filter(function(m){ return m.id!=="link" || c.canal==="whats"; }).map(function(m){ return '<button type="button" class="pay" data-m="'+m.id+'">'+m.nome+'</button>'; }).join("") +
+      '<button type="button" class="pay alt" data-m="vale">Vale-presente</button>';
+    $("pays").innerHTML = c.pays.map(function(p){
+      var extra = p.m==="credito" ? '<select data-parc="'+p.id+'" aria-label="Parcelas">'+[1,2,3,4,5,6].map(function(k){ return '<option value="'+k+'"'+(p.parc===k?" selected":"")+'>'+k+'x</option>'; }).join("")+'</select>' : "";
+      var nm = p.m==="vale" ? "Vale "+esc(p.code) : MNAME[p.m];
+      var inp = p.m==="vale" ? '<b class="price">'+brl(p.v)+'</b>' : '<input class="field" type="text" inputmode="decimal" value="'+num(p.v)+'" data-pv="'+p.id+'" aria-label="Valor em '+MNAME[p.m]+'">';
+      return '<div class="payrow"><span class="nm">'+nm+'</span>'+extra+inp+'<button type="button" class="x" data-px="'+p.id+'" aria-label="Tirar este pagamento">×</button></div>';
+    }).join("");
+    var st=$("pay-status");
+    if(!c.pays.length){ st.hidden=true; }
+    else {
+      st.hidden=false;
+      if(rest>0){ st.className="verdict wait"; st.textContent="Falta "+brl(rest); }
+      else if(t.troco>0 && t.cash>=t.troco){ st.className="verdict ok"; st.textContent="Troco "+brl(t.troco); }
+      else if(t.troco>0){ st.className="verdict no"; st.textContent="Passou "+brl(t.troco)+" do total. Acerte os valores."; }
+      else { st.className="verdict ok"; st.textContent="Pagamento completo"; }
+    }
+  }
+  function renderSell(){ renderOut(); renderBack(); renderSum(); renderSellers(); renderPays(); $("tab-n").textContent = S.sales.length; }
+
+  function showErr(m){ var e=$("err"); e.textContent=m; e.hidden=false; }
+  function hideErr(){ $("err").hidden=true; }
+
+  /* ---------- eventos: vender ---------- */
+  $("q").addEventListener("input", renderResults);
+  $("q").addEventListener("keydown", function(e){
+    if(e.key!=="Enter") return;
+    var v=$("q").value.trim(), hits = search(v);
+    var exact = hits.filter(function(p){ return p.sku===v; })[0] || (hits.length===1 ? hits[0] : null);
+    if(exact){ e.preventDefault(); addOut(exact); $("q").value=""; renderResults(); }
+  });
+  $("results").addEventListener("click", function(e){
+    var b=e.target.closest("[data-add]"); if(!b) return;
+    addOut(bySku(b.dataset.add)); $("q").value=""; renderResults(); $("q").focus();
+  });
+  $("out").addEventListener("click", function(e){
+    var c=S.cart, b=e.target.closest("[data-q]"), v=e.target.closest("[data-vx]");
+    if(v){ c.vps=c.vps.filter(function(x){ return x.id!==+v.dataset.vx; }); changed(); return; }
+    if(!b) return;
+    var it=c.out.filter(function(x){ return x.id===+b.dataset.id; })[0]; if(!it) return;
+    it.qty += +b.dataset.q; if(it.qty<=0) c.out = c.out.filter(function(x){ return x!==it; });
+    changed();
+  });
+  $("vp-open").addEventListener("click", function(){ $("vp-box").hidden=!$("vp-box").hidden; if(!$("vp-box").hidden) $("vp-v").focus(); });
+  $("vp-ok").addEventListener("click", function(){
+    var v=money($("vp-v").value);
+    if(v===null || v<=0){ showErr("Digite o valor do vale-presente."); return; }
+    S.cart.vps.push({id:S.uid++, v:v}); $("vp-v").value=""; $("vp-box").hidden=true; changed();
+  });
+
+  $("back-open").addEventListener("click", function(){ S.cart.backOpen=true; renderSell(); $("bq").focus(); });
+  $("back-close").addEventListener("click", function(){ var c=S.cart; c.backOpen=false; c.back=[]; c.refund=false; c.refundM=null; $("bq").value=""; renderBResults(); changed(); });
+  $("back-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; S.cart.backMode=b.dataset.m; renderSell(); $("bq").focus(); });
+  $("bq").addEventListener("input", renderBResults);
+  $("bresults").addEventListener("click", function(e){
+    var b=e.target.closest("[data-badd]"); if(!b) return;
+    var p=bySku(b.dataset.badd), c=S.cart, kind=c.backMode; $("bq").value=""; renderBResults();
+    c.back.push({id:S.uid++, sku:p.sku, label:p.label, value:p.preco, base:p.preco, kind:kind, reason:kind==="defeito"?"Defeito":null, adj:null, editing:false});
+    changed();
+  });
+  $("back").addEventListener("click", function(e){
+    var c=S.cart, t=e.target, b;
+    function get(id){ return c.back.filter(function(x){ return x.id===+id; })[0]; }
+    if((b=t.closest("[data-reason]"))){ get(b.dataset.id).reason=b.dataset.reason; hideErr(); renderSell(); return; }
+    if((b=t.closest("[data-bx]"))){ c.back=c.back.filter(function(x){ return x.id!==+b.dataset.bx; }); if(!c.back.some(function(x){return x.kind==="defeito";})){ c.refund=false; c.refundM=null; } changed(); return; }
+    if((b=t.closest("[data-adj]"))){ get(b.dataset.adj).editing=true; renderSell(); return; }
+    if((b=t.closest("[data-adjno]"))){ get(b.dataset.adjno).editing=false; renderSell(); return; }
+    if((b=t.closest("[data-adjok]"))){
+      var it=get(b.dataset.adjok), v=money(document.querySelector('[data-adjv="'+it.id+'"]').value), w=document.querySelector('[data-adjw="'+it.id+'"]').value.trim();
+      if(v===null || v<=0){ showErr("Digite o valor que a cliente pagou."); return; }
+      if(!w){ showErr("Escreva o motivo para mudar o valor."); return; }
+      it.adj={from:it.base, why:w}; it.value=v; it.editing=false; changed();
+    }
+  });
+  $("refund-way").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; S.cart.refund = b.dataset.r==="1"; if(!S.cart.refund) S.cart.refundM=null; hideErr(); renderSell(); });
+  $("refund-m").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; S.cart.refundM=b.dataset.rm; hideErr(); renderSell(); });
+
+  $("disc-open").addEventListener("click", function(){ $("disc-box").hidden=false; $("disc-open").hidden=true; $("disc-v").focus(); });
+  $("disc-ok").addEventListener("click", function(){
+    var v=money($("disc-v").value), w=$("disc-why").value.trim(), t=totals(S.cart), max=r2(t.out*DISC_MAX);
+    if(v===null || v<=0){ showErr("Digite o valor do desconto."); return; }
+    if(v>max){ showErr("O desconto passa de 5%. O máximo nesta compra é "+brl(max)+"."); return; }
+    if(!w){ showErr("Escreva o motivo do desconto."); return; }
+    S.cart.disc={v:v, why:w}; $("disc-box").hidden=true; changed();
+  });
+  $("disc-off").addEventListener("click", function(){ S.cart.disc=null; $("disc-v").value=""; $("disc-why").value=""; $("disc-box").hidden=true; changed(); });
+
+  $("sellers").addEventListener("click", function(e){
+    var b=e.target.closest("button"); if(!b) return; var c=S.cart, was=c.canal;
+    c.seller=b.dataset.v; c.canal = c.seller===WHATS_SELLER ? "whats" : (was==="whats" && c.seller!==WHATS_SELLER ? "loja" : was);
+    if(c.canal!==was){ c.pays=[]; } hideErr(); renderSell();
+  });
+  $("canal").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; S.cart.canal=b.dataset.c; changed(); });
+  $("frete").addEventListener("change", function(){ var v=money($("frete").value); S.cart.frete = v===null ? 0 : v; changed(); });
+
+  $("paybtns").addEventListener("click", function(e){
+    var b=e.target.closest("button"); if(!b) return;
+    var c=S.cart, t=totals(c), rest=r2(t.due-t.paid);
+    if(b.dataset.m==="vale"){ $("vale-box").hidden = !$("vale-box").hidden; if(!$("vale-box").hidden) $("vale-code").focus(); return; }
+    if(rest<=0){ showErr("O pagamento já está completo."); return; }
+    c.pays.push({id:S.uid++, m:b.dataset.m, v:rest, parc:1}); hideErr(); renderPays();
+  });
+  $("vale-ok").addEventListener("click", function(){
+    var c=S.cart, code=$("vale-code").value.trim().toUpperCase(), t=totals(c), rest=r2(t.due-t.paid);
+    var v = S.vales.filter(function(x){ return x.code===code; })[0];
+    if(!v){ showErr("Não achei esse vale-presente."); return; }
+    if(v.saldo<=0){ showErr("Esse vale-presente já foi usado."); return; }
+    if(c.pays.some(function(p){ return p.code===code; })){ showErr("Esse vale já está nesta venda."); return; }
+    if(rest<=0){ showErr("O pagamento já está completo."); return; }
+    c.pays.push({id:S.uid++, m:"vale", code:code, v:Math.min(v.saldo, rest)});
+    $("vale-code").value=""; $("vale-box").hidden=true; hideErr(); renderPays();
+  });
+  $("pays").addEventListener("click", function(e){ var b=e.target.closest("[data-px]"); if(!b) return; S.cart.pays=S.cart.pays.filter(function(p){ return p.id!==+b.dataset.px; }); hideErr(); renderPays(); });
+  $("pays").addEventListener("change", function(e){
+    var c=S.cart, t=e.target, p;
+    if(t.dataset.pv){ p=c.pays.filter(function(x){ return x.id===+t.dataset.pv; })[0]; var v=money(t.value); if(v!==null && v>0) p.v=v; renderPays(); }
+    if(t.dataset.parc){ p=c.pays.filter(function(x){ return x.id===+t.dataset.parc; })[0]; p.parc=+t.value; }
+  });
+
+  $("finish").addEventListener("click", function(){
+    var c=S.cart, t=totals(c), refunding = t.due<0 && c.refund && t.hasDef;
+    if(!S.cash.open){ showErr("O caixa está fechado. Abra na tela Caixa."); return; }
+    if(!c.out.length && !c.back.length && !c.vps.length){ showErr("Escolha a peça."); return; }
+    if(c.back.some(function(b){ return !b.reason; })){ showErr("Marque o motivo da troca."); return; }
+    if(t.due<0 && !refunding){ showErr("A troca tem que ser de valor igual ou maior. Escolha mais "+brl(-t.due)+" em peças."); return; }
+    if(refunding && !c.refundM){ showErr("Escolha como devolver o dinheiro."); return; }
+    if(!c.seller){ showErr("Escolha a vendedora."); return; }
+    if(t.due>0){
+      if(t.paid<t.due){ showErr(c.pays.length ? "Falta receber "+brl(r2(t.due-t.paid))+"." : "Escolha a forma de pagamento."); return; }
+      if(t.troco>0 && t.cash<t.troco){ showErr("O valor passou do total. Acerte o pagamento."); return; }
+    }
+    var sale = {n:S.seq++, at:hhmm(), seller:c.seller, canal:c.canal,
+      out:c.out.map(function(it){ return line(it.p, it.qty); }),
+      vps:c.vps.map(function(v){ return {code:"VP-"+DDMM+"-"+p2(S.vpSeq++), v:v.v}; }), frete:t.frete,
+      back:c.back.map(function(b){ return {sku:b.sku,label:b.label,value:b.value,base:b.base,kind:b.kind,reason:b.reason,adj:b.adj}; }),
+      disc:c.disc, pays:t.due>0 ? c.pays.map(function(p){ return {m:p.m,v:p.v,parc:p.parc,code:p.code}; }) : [],
+      troco:t.due>0 ? t.troco : 0, refund: refunding ? {m:c.refundM, v:r2(-t.due)} : null,
+      t:{out:t.out,vp:t.vp,frete:t.frete,back:t.back,disc:t.disc,due:t.due}, canceled:null};
+    sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=S.vales.filter(function(x){ return x.code===p.code; })[0]; v.saldo=r2(v.saldo-p.v); } });
+    sale.vps.forEach(function(v){ S.vales.push({code:v.code, v:v.v, saldo:v.v, from:sale.n}); });
+    S.sales.unshift(sale); S.last=sale; S.cart=newCart();
+    ["q","bq","disc-v","disc-why","frete","vp-v","vale-code"].forEach(function(i){ $(i).value=""; });
+    $("disc-box").hidden=true; $("vale-box").hidden=true; $("vp-box").hidden=true;
+    renderResults(); renderBResults(); hideErr(); go("done");
+  });
+
+  /* ---------- cupom ---------- */
+  function cupomHTML(s){
+    var h = '<img src="'+LOGO+'" alt="Use Sôffi"><p class="c">Loja · Embu das Artes</p><p class="c">'+TODAY+' '+esc(s.at)+'</p><hr>'+
+      '<p class="r"><span>Venda nº</span><span class="b">'+s.n+'</span></p><p class="r"><span>Vendedora</span><span>'+esc(s.seller)+'</span></p>'+
+      (s.canal==="whats" ? '<p class="r"><span>Venda</span><span>WhatsApp</span></p>' : '')+'<hr>';
+    if(s.out.length || s.vps.length){ h += '<p class="b">COMPRA</p>' + s.out.map(function(l){ return '<p class="r"><span>'+l.qty+'x '+esc(l.label)+'</span><span>'+num(r2(l.price*l.qty))+'</span></p>'; }).join("") +
+      s.vps.map(function(v){ return '<p class="r"><span>Vale-presente</span><span>'+num(v.v)+'</span></p>'; }).join(""); }
+    if(s.frete){ h += '<p class="r"><span>Frete</span><span>'+num(s.frete)+'</span></p>'; }
+    if(s.back.length){ h += '<p class="b">TROCA</p>' + s.back.map(function(b){ return '<p class="r"><span>1x '+esc(b.label)+(b.kind==="defeito"?" (defeito)":"")+'</span><span>-'+num(b.value)+'</span></p>'; }).join(""); }
+    if(s.t.disc){ h += '<p class="r"><span>Desconto</span><span>-'+num(s.t.disc)+'</span></p>'; }
+    h += '<hr><p class="r b"><span>'+(s.refund ? "DEVOLVIDO À CLIENTE" : "TOTAL")+'</span><span>'+num(Math.abs(s.t.due))+'</span></p>';
+    if(s.refund){ h += '<p class="r"><span>'+MNAME[s.refund.m]+'</span><span>'+num(s.refund.v)+'</span></p>'; }
+    s.pays.forEach(function(p){ h += '<p class="r"><span>'+(p.m==="vale" ? "Vale "+esc(p.code) : MNAME[p.m]+(p.m==="credito" ? " "+p.parc+"x" : ""))+'</span><span>'+num(p.v)+'</span></p>'; });
+    if(s.troco){ h += '<p class="r"><span>Troco</span><span>'+num(s.troco)+'</span></p>'; }
+    s.vps.forEach(function(v){ h += '<div class="vale"><p class="b">VALE-PRESENTE '+esc(v.code)+'</p><p class="b">'+brl(v.v)+'</p><p>vale até '+VP_UNTIL+'</p></div>'; });
+    h += '<hr><p class="c">Obrigada pela preferência</p>';
+    return h;
+  }
+  function renderDone(){
+    var s=S.last; if(!s) return;
+    var kind = s.back.length ? (s.refund && !s.out.length ? "Devolução" : "Troca") : "Venda";
+    $("done-msg").textContent = kind+" nº "+s.n+" finalizada." + (s.refund ? " Devolva "+brl(s.refund.v)+" à cliente ("+MNAME[s.refund.m]+")." : (s.troco ? " Troco "+brl(s.troco)+"." : "")) + (s.vps.length ? " Entregue o vale-presente." : "");
+    $("cupom").innerHTML = cupomHTML(s);
+  }
+  $("again").addEventListener("click", function(){ go("sell"); $("q").focus(); });
+
+  /* ---------- hoje ---------- */
+  function payText(s){
+    if(s.refund) return "Devolvido "+brl(s.refund.v)+" · "+MNAME[s.refund.m];
+    if(s.t.due===0) return "Sem diferença";
+    return s.pays.map(function(p){ return brl(p.v)+" "+(p.m==="vale" ? "vale "+p.code : MNAME[p.m]+(p.m==="credito" ? " "+p.parc+"x" : "")); }).join(" + ") + (s.troco ? " · troco "+brl(s.troco) : "");
+  }
+  function renderDay(){
+    var ok = S.sales.filter(function(s){ return !s.canceled; }).length;
+    $("day-count").textContent = ok+(ok===1?" venda":" vendas");
+    $("day").innerHTML = S.sales.map(function(s){
+      var tags = (s.canal==="whats" ? '<span class="pill ink">WhatsApp</span>' : "") + (s.back.length ? '<span class="pill off">'+(s.back.some(function(b){return b.kind==="defeito";})?"Defeito":"Troca")+'</span>' : "") + (s.canceled ? '<span class="pill bad">Cancelada</span>' : "");
+      var h = '<li class="'+(s.canceled?"canc":"")+'"><div class="d1"><span class="cd">nº '+s.n+' · '+esc(s.at)+' · '+esc(s.seller)+'</span><span class="tags">'+tags+'</span></div>';
+      if(s.back.length) h += '<p class="ln"><span class="k">Voltou</span> '+s.back.map(function(b){ return esc(b.label)+" ("+brl(b.value)+")"; }).join(", ")+'</p>';
+      if(s.out.length) h += '<p class="ln"><span class="k">'+(s.back.length?"Saiu":"Compra")+'</span> '+s.out.map(function(l){ return (l.qty>1?l.qty+"x ":"")+esc(l.label)+" ("+brl(r2(l.price*l.qty))+")"; }).join(", ")+'</p>';
+      if(s.vps.length) h += '<p class="ln"><span class="k">Vale</span> '+s.vps.map(function(v){ return esc(v.code)+" ("+brl(v.v)+")"; }).join(", ")+'</p>';
+      if(s.frete) h += '<p class="ln"><span class="k">Frete</span> '+brl(s.frete)+'</p>';
+      if(s.t.disc) h += '<p class="ln"><span class="k">Desc.</span> '+brl(s.t.disc)+' · '+esc(s.disc.why)+'</p>';
+      h += '<p class="ln"><span class="k">Pagou</span> <b>'+esc(payText(s))+'</b></p>';
+      if(s.canceled) h += '<p class="ln"><span class="k">Motivo</span> '+esc(s.canceled.why)+'</p>';
+      else if(S.askCancel===s.n) h += '<div class="box bad"><p class="t">Cancelar a venda nº '+s.n+'? As peças voltam para o estoque e o valor sai do caixa.</p><input class="field" type="text" id="cancel-why" placeholder="Motivo" autocomplete="off" aria-label="Motivo do cancelamento">'+
+        '<div class="btns"><button type="button" class="sm danger" data-cok="'+s.n+'">Cancelar a venda</button><button type="button" class="sm" data-cno="1">Voltar</button></div><p class="err" id="cancel-err" hidden></p></div>';
+      else h += '<button type="button" class="alt-link" data-cask="'+s.n+'">Cancelar esta venda</button>';
+      return h+'</li>';
+    }).join("");
+  }
+  $("day").addEventListener("click", function(e){
+    var b;
+    if((b=e.target.closest("[data-cask]"))){ S.askCancel=+b.dataset.cask; renderDay(); $("cancel-why").focus(); return; }
+    if(e.target.closest("[data-cno]")){ S.askCancel=null; renderDay(); return; }
+    if((b=e.target.closest("[data-cok]"))){
+      var why=$("cancel-why").value.trim(), s=S.sales.filter(function(x){ return x.n===+b.dataset.cok; })[0], er=$("cancel-err");
+      if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
+      var used = s.vps.some(function(v){ var x=S.vales.filter(function(y){ return y.code===v.code; })[0]; return x && x.saldo<x.v; });
+      if(used){ er.textContent="O vale-presente desta venda já foi usado. Não dá para cancelar."; er.hidden=false; return; }
+      s.vps.forEach(function(v){ var x=S.vales.filter(function(y){ return y.code===v.code; })[0]; if(x) x.saldo=0; });
+      s.pays.forEach(function(p){ if(p.m==="vale"){ var u=S.vales.filter(function(x){ return x.code===p.code; })[0]; if(u) u.saldo=r2(u.saldo+p.v); } });
+      s.canceled={why:why, at:hhmm()}; S.askCancel=null; renderDay();
+    }
+  });
+
+  /* ---------- caixa ---------- */
+  var CONF = [{id:"dinheiro",nome:"Dinheiro na gaveta"},{id:"pix",nome:"Pix"},{id:"debito",nome:"Débito"},{id:"credito",nome:"Crédito"},{id:"link",nome:"Link de pagamento"}];
+  function expected(st, id){ return id==="dinheiro" ? st.drawer : st.by[id]; }
+  function renderCash(){
+    var st=dayStats(), k=S.cash;
+    $("cash-pill").textContent = k.open ? "Aberto" : "Fechado"; $("cash-pill").className = "pill "+(k.open?"ok":"off");
+    $("cash-info").textContent = "Aberto às "+k.at+" por "+k.by+" · troco inicial "+brl(k.float) + (k.closed ? " · fechado às "+k.closed.at : "");
+    $("moves").innerHTML = k.moves.map(function(m){ return '<div class="kv-row"><span>'+(m.t==="sangria"?"Sangria":"Suprimento")+' · '+esc(m.at)+' · '+esc(m.why)+'</span><b class="'+(m.t==="sangria"?"neg":"")+'">'+(m.t==="sangria"?"− ":"+ ")+brl(m.v)+'</b></div>'; }).join("");
+    $("fat").textContent = brl(st.fat);
+    $("fat-sub").textContent = st.n+(st.n===1?" venda":" vendas")+" · "+st.trocas+(st.trocas===1?" troca":" trocas");
+    $("fat-split").innerHTML = '<div class="kv-row"><span>Loja</span><b>'+brl(st.loja)+'</b></div><div class="kv-row"><span>WhatsApp · '+st.nWhats+(st.nWhats===1?" venda":" vendas")+'</span><b>'+brl(st.whats)+'</b></div>';
+    $("conf").innerHTML = CONF.map(function(c){
+      var exp=expected(st,c.id), raw=k.counted[c.id]||"", v=raw===""?null:money(raw), pill='<span class="pill off">falta conferir</span>';
+      if(v!==null){ var d=r2(v-exp); pill = d===0 ? '<span class="pill ok">bateu</span>' : '<span class="pill bad">'+(d>0?"sobra ":"falta ")+brl(Math.abs(d))+'</span>'; }
+      return '<div class="conf-row"><div class="nm">'+c.nome+'<span class="sub">sistema: '+brl(exp)+'</span></div>'+
+        '<input class="field" type="text" inputmode="decimal" placeholder="R$" value="'+esc(raw)+'" data-conf="'+c.id+'" aria-label="Contado em '+c.nome+'"'+(k.open?"":" disabled")+'>'+pill+'</div>';
+    }).join("");
+
+    $("trocas").innerHTML = st.lines.length ? st.lines.map(function(x){
+      var s=x.s;
+      return '<div class="tr"><p class="sub">nº '+s.n+' · '+esc(s.at)+' · '+esc(s.seller)+'</p>'+
+        '<p class="ln"><span class="k">Voltou</span> '+s.back.map(function(b){ return esc(b.label)+" · <b>"+brl(b.value)+"</b>"+(b.kind==="defeito"?' <span class="pill warn">defeito</span>':""); }).join(", ")+'</p>'+
+        (s.out.length ? '<p class="ln"><span class="k">Saiu</span> '+s.out.map(function(l){ return esc(l.label)+" · <b>"+brl(r2(l.price*l.qty))+"</b>"; }).join(", ")+'</p>' : "")+
+        '<p class="ln"><span class="k">Difer.</span> <b>'+(s.refund ? "devolvido "+brl(s.refund.v) : brl(x.got)+(x.got>0 ? " · entra no faturamento" : ""))+'</b></p></div>';
+    }).join("") : '<p class="none">Nenhuma troca hoje.</p>';
+    $("tr-sum").innerHTML =
+      '<div class="kv-row"><span>Peças que voltaram · '+st.backN+'</span><b>'+brl(st.backV)+'</b></div>'+
+      '<div class="kv-row"><span>Peças que saíram em troca · '+st.outN+'</span><b>'+brl(st.outV)+'</b></div>'+
+      '<div class="kv-row"><span>Diferença paga (já está no faturamento)</span><b>'+brl(st.diff)+'</b></div>'+
+      (st.defects ? '<div class="kv-row"><span>Com defeito (não voltam ao estoque)</span><b>'+st.defects+'</b></div>' : "");
+
+    var f="";
+    if(st.discN) f += '<div class="kv-row"><span>Descontos · '+st.discN+'</span><b>'+brl(st.discV)+'</b></div>';
+    st.adjs.forEach(function(a){ f += '<div class="kv-row"><span>Valor mudado · nº '+a.s.n+' · '+esc(a.b.label)+' · '+esc(a.b.adj.why)+'</span><b>'+brl(a.b.adj.from)+' → '+brl(a.b.value)+'</b></div>'; });
+    st.refunds.forEach(function(s){ f += '<div class="kv-row"><span>Dinheiro devolvido · nº '+s.n+' · '+MNAME[s.refund.m]+'</span><b class="neg">− '+brl(s.refund.v)+'</b></div>'; });
+    if(st.vpSold) f += '<div class="kv-row"><span>Vale-presente vendido</span><b>'+brl(st.vpSold)+'</b></div>';
+    if(st.vpUsed) f += '<div class="kv-row"><span>Vale-presente usado</span><b>'+brl(st.vpUsed)+'</b></div>';
+    st.canc.forEach(function(s){ f += '<div class="kv-row"><span>Cancelada · nº '+s.n+' · '+esc(s.canceled.why)+'</span><b>'+brl(Math.max(s.t.due,0))+'</b></div>'; });
+    $("flags").innerHTML = f || '<p class="none">Nada fora do normal hoje.</p>';
+
+    var msg=$("close-msg");
+    if(k.closed){ msg.hidden=false; msg.className="verdict "+(k.closed.diff===0?"ok":"no");
+      msg.textContent = "Caixa fechado às "+k.closed.at+". "+(k.closed.diff===0 ? "Tudo bateu." : "Diferença total: "+brl(Math.abs(k.closed.diff))+(k.closed.diff>0?" sobrando.":" faltando.")); }
+    else if(k.err){ msg.hidden=false; msg.className="verdict wait"; msg.textContent=k.err; }
+    else msg.hidden=true;
+    $("close-cash").textContent = k.open ? "Fechar caixa" : "Abrir o caixa de novo";
+    document.querySelectorAll("[data-mv]").forEach(function(b){ b.disabled=!k.open; });
+  }
+  $("conf").addEventListener("change", function(e){ var t=e.target; if(!t.dataset.conf) return; S.cash.counted[t.dataset.conf]=t.value.trim(); S.cash.err=null; renderCash(); });
+  $("close-cash").addEventListener("click", function(){
+    var k=S.cash, st=dayStats();
+    if(!k.open){ k.open=true; k.closed=null; k.counted={}; k.at=hhmm(); renderCash(); return; }
+    var miss = CONF.filter(function(c){ var raw=k.counted[c.id]; return raw===undefined || raw==="" || money(raw)===null; });
+    if(miss.length){ k.err="Falta conferir: "+miss.map(function(c){ return c.nome; }).join(", ")+"."; renderCash(); return; }
+    var diff = r2(CONF.reduce(function(a,c){ return a + (money(k.counted[c.id]) - expected(st,c.id)); },0));
+    k.open=false; k.err=null; k.closed={at:hhmm(), diff:diff}; renderCash();
+  });
+  document.querySelectorAll("[data-mv]").forEach(function(b){
+    b.addEventListener("click", function(){ S.mv=b.dataset.mv; $("mv-title").textContent = S.mv==="sangria" ? "Sangria: tirar dinheiro da gaveta" : "Suprimento: pôr dinheiro na gaveta"; $("mv-box").hidden=false; $("mv-err").hidden=true; $("mv-v").focus(); });
+  });
+  $("mv-no").addEventListener("click", function(){ $("mv-box").hidden=true; });
+  $("mv-ok").addEventListener("click", function(){
+    var v=money($("mv-v").value), w=$("mv-why").value.trim(), er=$("mv-err");
+    if(v===null || v<=0){ er.textContent="Digite o valor."; er.hidden=false; return; }
+    if(!w){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
+    S.cash.moves.push({t:S.mv, v:v, why:w, at:hhmm()}); $("mv-v").value=""; $("mv-why").value=""; $("mv-box").hidden=true; renderCash();
+  });
+
+  /* ---------- telas ---------- */
+  function go(v){
+    S.view=v;
+    ["sell","done","day","cash"].forEach(function(x){ $("v-"+x).hidden = x!==v; });
+    document.querySelectorAll("#tabs button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.t===v || (v==="done" && b.dataset.t==="sell"))); });
+    if(v==="sell") renderSell(); if(v==="done") renderDone(); if(v==="day") renderDay(); if(v==="cash") renderCash();
+    $("tab-n").textContent = S.sales.length;
+    window.scrollTo(0,0);
+  }
+  $("tabs").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b) go(b.dataset.t); });
+  $("reset").addEventListener("click", function(){ reset(); ["q","bq","disc-v","disc-why","vale-code","frete","vp-v"].forEach(function(i){ $(i).value=""; }); $("disc-box").hidden=true; $("vale-box").hidden=true; $("mv-box").hidden=true; $("vp-box").hidden=true; renderResults(); renderBResults(); hideErr(); go("sell"); });
+
+  window.__pdv = {state:function(){ return S; }, stats:dayStats};
+  go("sell");
+})();
+</script>
+
+</body></html>
