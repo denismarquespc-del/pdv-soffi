@@ -16,7 +16,7 @@ let ready = false;
 async function init(env){
   if(ready) return;
   await env.DB.batch([
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS docs (k TEXT PRIMARY KEY, u INTEGER NOT NULL, v TEXT NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS d2 (k TEXT PRIMARY KEY, su INTEGER NOT NULL, du INTEGER NOT NULL, dev TEXT, v TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT, m TEXT, e TEXT, s INTEGER, r TEXT, c TEXT)")
   ]);
@@ -63,22 +63,41 @@ const logIt = (env, m, e, s, r, c) => env.DB.prepare("INSERT INTO log (t,m,e,s,r
 
 async function api(env, ctx, m, e, c){
   // ---- dados compartilhados dos caixas ----
+  // "su" é a hora do servidor (os relógios dos computadores podem estar diferentes); "du" é a data que o próprio documento traz.
   if(m === "docs"){
-    const since = Number(e) || 0;
-    const rs = await env.DB.prepare("SELECT k,u,v FROM docs WHERE u>? ORDER BY u LIMIT 200").bind(since).all();
-    return out(200, { now: Date.now(), docs: (rs.results || []).map(x => ({ k: x.k, u: x.u, v: JSON.parse(x.v) })) });
+    const [a, dev] = e.split("|"), since = Number(a) || 0, N = 6;
+    const rs = await env.DB.prepare("SELECT k,su,v FROM d2 WHERE su>? AND (dev IS NULL OR dev!=?) ORDER BY su LIMIT " + N).bind(since, dev || "").all();
+    const rows = rs.results || [];
+    const body = '{"status":200,"resposta":{"now":' + Date.now() + ',"more":' + (rows.length >= N) + ',"docs":[' + rows.map(x => '{"k":' + JSON.stringify(x.k) + ',"u":' + x.su + ',"v":' + x.v + '}').join(",") + ']}}';
+    return new Response(body, { headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
   }
   if(m === "put"){
     if(!DOCKEY.test(e) || !c || c.length > 900000) return out(400, { error: { description: "documento recusado" } });
     let o; try{ o = JSON.parse(c); }catch(x){ return out(400, { error: { description: "documento inválido" } }); }
-    const u = Number(o && o.u) || 0; if(!u) return out(400, { error: { description: "documento sem data" } });
-    await env.DB.prepare("INSERT INTO docs (k,u,v) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET u=excluded.u, v=excluded.v WHERE excluded.u>=docs.u").bind(e, u, c).run();
-    const cur = await env.DB.prepare("SELECT u FROM docs WHERE k=?").bind(e).first();
-    return out(200, { u: cur ? cur.u : u });
+    const du = Number(o && o.u) || 0; if(!du) return out(400, { error: { description: "documento sem data" } });
+    const cur = await env.DB.prepare("SELECT du,v FROM d2 WHERE k=?").bind(e).first();
+    const mx = await env.DB.prepare("SELECT MAX(su) m FROM d2").first();
+    const su = Math.max(Date.now(), ((mx && mx.m) || 0) + 1);
+    let v = c, dev = typeof o.dev === "string" ? o.dev.slice(0, 40) : null;
+    if(e === "vales"){
+      // vales: o servidor junta as listas pelo código; vale a alteração de número mais alto (r). "w" = data da última limpeza de testes.
+      const old = cur ? JSON.parse(cur.v) : { list: [] }, wi = Number(o.w) || 0, wo = Number(old.w) || 0;
+      let list;
+      if(wi > wo) list = o.list || [];
+      else if(wi < wo) list = old.list || [];
+      else {
+        const map = {}; (old.list || []).forEach(x => { map[x.code] = x; });
+        (o.list || []).forEach(x => { const y = map[x.code]; if(!y || (x.r || 0) > (y.r || 0) || ((x.r || 0) === (y.r || 0) && (x.canceled || x.saldo < y.saldo))) map[x.code] = x; });
+        list = Object.values(map);
+      }
+      v = JSON.stringify({ list, w: Math.max(wi, wo), u: du }); dev = null;
+    } else if(cur && cur.du > du) return out(200, { velho: true });
+    await env.DB.prepare("INSERT INTO d2 (k,su,du,dev,v) VALUES (?,?,?,?,?) ON CONFLICT(k) DO UPDATE SET su=excluded.su, du=excluded.du, dev=excluded.dev, v=excluded.v").bind(e, su, du, dev, v).run();
+    return out(200, { su });
   }
   if(m === "del"){
     if(!/^cx-[A-Za-z0-9_-]{1,60}$/.test(e)) return out(400, { error: { description: "recusado" } });
-    await env.DB.prepare("DELETE FROM docs WHERE k=?").bind(e).run();
+    await env.DB.prepare("DELETE FROM d2 WHERE k=?").bind(e).run();
     return out(200, {});
   }
   if(m === "log"){

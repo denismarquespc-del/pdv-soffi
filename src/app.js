@@ -86,20 +86,24 @@
     SY.fl=true;
     bcall("put", k, o).then(function(){ SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
   }
-  // Vales: junta as duas listas pelo código; vale o registro mexido por último.
+  // Vales: o servidor é quem junta as listas. Aqui só fica o que este computador mexeu e o servidor ainda não tem (r mais alto).
   function mergeVales(rem){
-    var loc=DB.vales.list, map={}, chLoc=false, chRem=false, st=function(v){ return v.m||v.ts||0; };
-    loc.forEach(function(v){ map[v.code]=v; });
-    (rem.list||[]).forEach(function(v){ var l=map[v.code]; if(!l){ map[v.code]=v; chLoc=true; } else if(st(v)>st(l)){ map[v.code]=v; chLoc=true; } else if(st(v)<st(l) || v.saldo!==l.saldo || !!v.canceled!==!!l.canceled) chRem=true; });
-    if(loc.some(function(v){ return !(rem.list||[]).some(function(x){ return x.code===v.code; }); })) chRem=true;
-    if(chLoc){ DB.vales.list=Object.keys(map).map(function(c){ return map[c]; }); lsSet("vales", DB.vales); }
-    if(chRem) save("vales");
-    return chLoc;
+    var wl=DB.vales.w||0, wr=rem.w||0;
+    if(wr>wl){ DB.vales={list:rem.list||[], w:wr, u:DB.vales.u}; lsSet("vales", DB.vales); return true; }
+    if(wr<wl){ save("vales"); return false; }
+    var map={}, pend=false, ch=false, old=JSON.stringify(DB.vales.list);
+    (rem.list||[]).forEach(function(v){ map[v.code]=v; });
+    DB.vales.list.forEach(function(v){ var x=map[v.code]; if(!x || (v.r||0)>(x.r||0)){ map[v.code]=v; pend=true; } });
+    var list=Object.keys(map).map(function(c){ return map[c]; }).sort(function(a,b){ return (a.ts||0)-(b.ts||0); });
+    if(JSON.stringify(list)!==old){ DB.vales.list=list; lsSet("vales", DB.vales); ch=true; }
+    if(pend) save("vales");
+    return ch;
   }
   function pull(){
     if(!ponte() || SY.busy || DUP) return Promise.resolve();
+    if(!DEV) devInit();
     SY.busy=true; SY.at=Date.now();
-    return bcall("docs", String(SY.since)).then(function(r){
+    return bcall("docs", SY.since+"|"+DEV).then(function(r){
       SY.busy=false; var R=r.resposta; if(r.status!==200 || !R || !R.docs) return;
       var ch=false;
       R.docs.forEach(function(d){
@@ -108,15 +112,15 @@
         if(d.k==="vales"){ if(mergeVales(d.v)) ch=true; return; }
         var loc=getDoc(d.k);
         if(d.k.indexOf("cx-")===0){
-          if(mine(d.v) && loc) return;                               // meu caixa: vale o que está neste computador
-          if(!loc || (d.v.u||0)>(loc.u||0)){ putDoc(d.k, d.v); if(loc && mine(loc)) lsSet(d.k, d.v); ch=true; }   // caixa do outro computador fica só na memória
+          // só chegam caixas de outros computadores (ou um caixa meu que a retaguarda fechou de outro aparelho)
+          if(!loc || (d.v.u||0)>(loc.u||0)){ var wasMine=loc && mine(loc); putDoc(d.k, d.v); if(wasMine) lsSet(d.k, d.v); ch=true; }
           return;
         }
         if(!loc || (d.v.u||0)>(loc.u||0)){ putDoc(d.k, d.v); lsSet(d.k, d.v); ch=true; }
       });
       applyWipe(); setSync("on");
       if(ch) refresh();
-      if(R.docs.length>=200) return pull();
+      if(R.more) return pull();
     }, function(){ SY.busy=false; });
   }
   function pullMaybe(){ if(Date.now()-SY.at>10000) pull(); }
@@ -124,11 +128,10 @@
   function applyWipe(){
     var w=(DB.meta && DB.meta.wipedAt) || 0; if(!w) return;
     Object.keys(DB.cx).forEach(function(id){ if((DB.cx[id].u||0)<w){ delete DB.cx[id]; lsDel("cx-"+id); } });
-    if((DB.vales.u||0)<w){ DB.vales={list:[],u:w}; lsSet("vales",DB.vales); }
   }
   function connect(){
     if(!DEV) devInit();
-    SY.since=Date.now()-40*86400000;
+    SY.since=Date.now()-35*86400000;
     if(!ponte()){ setSync("local"); return; }
     allCx().forEach(function(c){ if(mine(c)) SY.q["cx-"+c.id]=1; }); if(DB.vales.list.length) SY.q.vales=1;
     pull().then(function(){ flush(); });
@@ -888,8 +891,8 @@
       t:{out:t.out,vp:t.vp,frete:t.frete,back:t.back,disc:t.disc,due:t.gross,vale:t.vale}, canceled:null,
       key:"PDV-"+gavOf(k)+"-"+now.toString(36), bl:null};
     sale.bl = {st: blNeed(sale) ? "fila" : "nao", tries:0};
-    sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); v.m=Date.now(); valesChanged=true; } } });
-    sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, m:now, until:v.until}); valesChanged=true; });
+    sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); v.r=(v.r||0)+1; valesChanged=true; } } });
+    sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, r:1, until:v.until}); valesChanged=true; });
     k.sales.unshift(sale); save("cx-"+k.id); if(valesChanged) save("vales"); setTimeout(pump, 50);
     UI.last=sale; UI.cart=newCart(); UI.ns=null; UI.printNow=true; renderNs();
     ["q","bq","disc-v","disc-why","disc-pw","frete","vp-v","vale-code"].forEach(function(i){ $(i).value=""; });
@@ -961,8 +964,8 @@
       if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
       var used = s.vps.some(function(v){ var x=findVale(v.code); return x && x.saldo<x.v; });
       if(used){ er.textContent="O vale-presente desta venda já foi usado. Não dá para cancelar."; er.hidden=false; return; }
-      s.vps.forEach(function(v){ var x=findVale(v.code); if(x){ x.saldo=0; x.canceled=true; x.m=Date.now(); vch=true; } });
-      s.pays.forEach(function(p){ if(p.m==="vale"){ var u=findVale(p.code); if(u){ u.saldo=r2(u.saldo+p.v); u.m=Date.now(); vch=true; } } });
+      s.vps.forEach(function(v){ var x=findVale(v.code); if(x){ x.saldo=0; x.canceled=true; x.r=(x.r||0)+1; vch=true; } });
+      s.pays.forEach(function(p){ if(p.m==="vale"){ var u=findVale(p.code); if(u){ u.saldo=r2(u.saldo+p.v); u.r=(u.r||0)+1; vch=true; } } });
       s.canceled={why:why, at:Date.now(), by:UI.user.nome}; UI.askCancel=null;
       if(s.bl){ if(s.bl.id || (s.bl.bk && s.bl.bk.length)) s.bl.st="cancelar"; else if(s.bl.st==="fila" || s.bl.st==="erro") s.bl.st="nao"; } setTimeout(pump, 50);
       save("cx-"+k.id); if(vch) save("vales"); renderDay(); $("tab-n").textContent=k.sales.length;
@@ -1190,7 +1193,7 @@
   function renderAdmin(){
     var boss = isBack(UI.user);
     renderToday(); renderAdminPeriod(); renderBling();
-    var live=!!(DB.meta && DB.meta.live); $("ad-cfg").hidden = !boss; $("wipe-foot").hidden = !boss || live; if(!boss || live) $("wipe-box").hidden=true;
+    var live=false; $("ad-cfg").hidden = !boss; $("wipe-foot").hidden = !boss || live; if(!boss || live) $("wipe-box").hidden=true;
     var all=allCx();
     var open=all.filter(function(c){ return c.status==="aberto"; }).sort(function(a,b){ return b.openAt-a.openAt; });
     var closed=closedList(null);
@@ -1257,7 +1260,7 @@
       lsDel("cx-"+id);
       if(ponte()) bcall("del", "cx-"+id).catch(function(){});
     });
-    DB.cx={}; DB.vales={list:[]}; DB.meta={wipedAt:Date.now(), live:Date.now()};
+    DB.cx={}; DB.vales={list:[], w:Date.now()}; DB.meta={wipedAt:Date.now(), live:Date.now()};
     save("meta"); save("vales");
     $("wipe-pw").value=""; er.hidden=true; $("wipe-box").hidden=true; UI.force=null; renderAdmin();
   });
