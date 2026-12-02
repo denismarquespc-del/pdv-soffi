@@ -23,7 +23,7 @@
   var METHODS = [{id:"pix",nome:"Pix"},{id:"debito",nome:"Débito"},{id:"credito",nome:"Crédito"},{id:"dinheiro",nome:"Dinheiro"},{id:"link",nome:"Link"}];
   var MNAME = {pix:"Pix",debito:"Débito",credito:"Crédito",dinheiro:"Dinheiro",link:"Link de pagamento",vale:"Vale-presente"};
   var CONF = [{id:"dinheiro",nome:"Dinheiro na gaveta"},{id:"pix",nome:"Pix"},{id:"debito",nome:"Débito"},{id:"credito",nome:"Crédito"},{id:"link",nome:"Link de pagamento"}];
-  var DISC_MAX = 0.10, DAY = 86400000;
+  var DISC_MAX = 0.30, DAY = 86400000;
 
   function p2(n){ return String(n).padStart(2,"0"); }
   function fd(ms){ var d=new Date(ms); return p2(d.getDate())+"/"+p2(d.getMonth()+1)+"/"+d.getFullYear(); }
@@ -251,7 +251,7 @@
   }
   function periodAgg(P){
     var a=P.from, b=P.to+DAY, S={}, M={};
-    var A={n:0, fat:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, parc:{}, vale:0, loja:0, whats:0, nWhats:0, trocas:0, pecas:0, discN:0, discV:0, canc:0, cancV:0, vpSold:0, ns:[], nsN:0};
+    var A={n:0, fat:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, parc:{}, vale:0, loja:0, whats:0, nWhats:0, trocas:0, pecas:0, discN:0, discV:0, canc:0, cancV:0, vpSold:0, ns:[], nsN:0, discs:[], chg:[]};
     allCx().forEach(function(k){ k.sales.forEach(function(s){
       if(s.ts<a || s.ts>=b) return;
       if(s.canceled){ A.canc++; A.cancV=r2(A.cancV+Math.max(s.t.due,0)); return; }
@@ -263,7 +263,8 @@
       if(s.back.length) A.trocas++;
       s.out.forEach(function(l){ if(l.ns){ A.ns.push({l:l, s:s}); A.nsN+=l.ns; } });
       ((s.bl && s.bl.ent) || []).forEach(function(e){ if(!e.lib){ A.ns.push({l:{label:e.label, sku:e.sku, ns:e.q, nsBy:"ninguém (sem estoque sem liberação)"}, s:s}); A.nsN+=e.q; } });
-      if(s.t.disc){ A.discN++; A.discV=r2(A.discV+s.t.disc); }
+      if(s.t.disc){ A.discN++; A.discV=r2(A.discV+s.t.disc); A.discs.push(s); }
+      if(s.chg && s.chg.length) A.chg.push(s);
       var e=S[s.seller] || (S[s.seller]={nome:s.seller, n:0, v:0, pecas:0, vale:0, tr:0});
       e.n++; e.v=r2(e.v+g.got); e.pecas+=pcs; e.vale=r2(e.vale+g.vale); if(s.back.length) e.tr++;
       s.out.forEach(function(l){
@@ -356,7 +357,7 @@
     var ex=r2(sum(P,function(p){ return p.v; })-total);
     for(var i=P.length-1;i>=0 && ex>0;i--){ var t=Math.min(P[i].v, ex); P[i].v=r2(P[i].v-t); ex=r2(ex-t); }
     var parc=P.filter(function(p){ return p.v>0; }).map(function(p){ return {dataVencimento:d, valor:p.v, formaPagamento:{id:FORMA[p.m]}, observacoes:p.m==="credito" && p.parc>1 ? p.parc+"x" : (p.m==="vale" ? p.code : "")}; });
-    var ob="PDV Sôffi · venda nº "+s.n+" · caixa "+(String(s.key||"").split("-")[1]||"")+" · "+s.by+(s.canal==="whats" ? " · WhatsApp" : "")+(s.disc ? " · desconto: "+s.disc.why : "");
+    var ob="PDV Sôffi · venda nº "+s.n+" · caixa "+(String(s.key||"").split("-")[1]||"")+" · "+s.by+(s.canal==="whats" ? " · WhatsApp" : "")+(s.disc && s.t && s.t.disc ? " · desconto "+discTxt(s) : "");
     if(s.back.length) ob+=" · TROCA, voltou: "+s.back.map(function(x){ return x.label+" cód. "+x.sku+" R$ "+num(x.value)+(x.kind==="defeito" ? " (defeito, não volta ao estoque)" : ""); }).join("; ");
     s.pays.forEach(function(p){ if(p.m==="vale") ob+=" · vale usado "+p.code+" R$ "+num(p.v); });
     s.vps.forEach(function(v){ ob+=" · vale-presente vendido "+v.code+" R$ "+num(v.v)+" (fora do pedido)"; });
@@ -553,6 +554,14 @@
     $("ap-pecas").innerHTML = piecesHTML(A, 10);
     $("ap-extra").innerHTML = row("Trocas", String(A.trocas)) + row("Descontos · "+A.discN, A.discV ? "− "+brl(A.discV) : brl(0), !!A.discV) +
       row("Vendas canceladas · "+A.canc, brl(A.cancV), !!A.canc) + row("Vale-presente vendido", brl(A.vpSold));
+    A.discs.sort(function(x,y){ return y.ts-x.ts; });
+    $("ap-disc").innerHTML = A.discs.length ? A.discs.map(function(s){
+      return '<div class="kv-row"><span>'+discPct(s)+'% · '+esc((s.disc.emp?"Funcionária: ":"")+s.disc.why)+'<span class="sub" style="display:block">venda nº '+s.n+' · '+fdt(s.ts)+' · '+esc(s.seller)+' · caixa '+esc(s.by)+(s.disc.by?' · autorizou '+esc(s.disc.by):'')+'</span></span><b class="neg">− '+brl(s.t.disc)+'</b></div>';
+    }).join("") : '<p class="none">Nenhum desconto neste período.</p>';
+    A.chg.sort(function(x,y){ return y.ts-x.ts; });
+    $("ap-chg").innerHTML = A.chg.length ? A.chg.map(function(s){ var c=s.chg[s.chg.length-1];
+      return '<div class="kv-row"><span>Venda nº '+s.n+' · '+fdt(s.ts)+'<span class="sub" style="display:block">de '+esc(s.chg[0].from)+' para '+esc(s.seller)+' · autorizou '+esc(c.by)+' às '+ft(c.at)+'</span></span><b>'+brl(Math.max(s.t.due,0))+'</b></div>';
+    }).join("") : '<p class="none">Nenhuma troca de vendedora neste período.</p>';
     A.ns.sort(function(x,y){ return y.s.ts-x.s.ts; });
     $("ns-n").textContent = A.nsN ? plural(A.nsN,"peça","peças") : "";
     $("ad-ns").innerHTML = A.ns.length ? A.ns.map(function(x){
@@ -578,7 +587,8 @@
     k.sales.forEach(function(s){ if(s.canceled) return; s.out.forEach(function(l){ if(l.ns) F.push({txt:"Vendida sem estoque · "+l.label+" · cód. "+l.sku+" · nº "+s.n+" · liberou "+l.nsBy, val:plural(l.ns,"peça","peças"), neg:true}); });
       ((s.bl && s.bl.ent) || []).forEach(function(e){ if(!e.lib) F.push({txt:"Vendida sem estoque SEM liberação · "+e.label+" · cód. "+e.sku+" · nº "+s.n, val:plural(e.q,"peça","peças"), neg:true}); });
       ((s.bl && s.bl.doubt) || []).forEach(function(t){ F.push({txt:"Conferir no Bling · nº "+s.n+" · "+t, val:"conferir", neg:true}); }); });
-    st.discs.forEach(function(s){ F.push({txt:"Desconto · nº "+s.n+" · "+s.seller+" · "+s.disc.why, val:"− "+brl(s.t.disc), neg:true}); });
+    st.discs.forEach(function(s){ F.push({txt:"Desconto "+discTxt(s)+" · nº "+s.n+" · "+s.seller, val:"− "+brl(s.t.disc), neg:true}); });
+    k.sales.forEach(function(s){ if(!s.canceled && s.chg && s.chg.length){ var c=s.chg[s.chg.length-1]; F.push({txt:"Vendedora trocada · nº "+s.n+" · de "+s.chg[0].from+" para "+s.seller+" · autorizou "+c.by, val:"trocada", neg:true}); } });
     st.refunds.forEach(function(s){ F.push({txt:"Dinheiro devolvido (defeito) · nº "+s.n+" · "+MNAME[s.refund.m], val:"− "+brl(s.refund.v), neg:true}); });
     k.sales.forEach(function(s){
       if(s.canceled) return;
@@ -618,6 +628,8 @@
   }
 
   /* ---------- carrinho ---------- */
+  function discPct(s){ return s.t && s.t.out ? Math.round(s.t.disc/s.t.out*100) : 0; }
+  function discTxt(s){ return discPct(s)+"% · "+(s.disc.emp ? "Funcionária: " : "")+s.disc.why+(s.disc.by ? " · autorizou "+s.disc.by : ""); }
   function changed(){ var c=UI.cart; c.pays=[]; hideErr(); renderSell(); }
   function addOut(p){
     var c=UI.cart, ex=c.out.filter(function(it){ return it.p.sku===p.sku; })[0];
@@ -703,7 +715,7 @@
     if(t.vp) rows += '<div class="kv-row"><span>Vale-presente</span><b>'+brl(t.vp)+'</b></div>';
     if(t.frete) rows += '<div class="kv-row"><span>Frete</span><b>'+brl(t.frete)+'</b></div>';
     if(c.back.length) rows += '<div class="kv-row"><span>'+(t.hasDef && c.back.length===1 ? "Defeito" : "Troca")+' · '+plural(c.back.length,"peça","peças")+'</span><b class="neg">− '+brl(t.back)+'</b></div>';
-    if(t.disc) rows += '<div class="kv-row"><span>Desconto · '+esc(c.disc.why)+'</span><b class="neg">− '+brl(t.disc)+'</b></div>';
+    if(t.disc) rows += '<div class="kv-row"><span>Desconto '+(t.out?Math.round(t.disc/t.out*100):0)+'% · '+esc((c.disc.emp?"Funcionária: ":"")+c.disc.why)+'</span><b class="neg">− '+brl(t.disc)+'</b></div>';
     c.vales.forEach(function(v){ rows += '<div class="kv-row"><span>Crédito do vale '+esc(v.code)+'</span><b class="neg">− '+brl(v.saldo)+'</b></div>'; });
     $("sum").innerHTML = rows;
     var lbl=$("due-lbl"), n=$("due");
@@ -804,16 +816,23 @@
     if((b=t.closest("[data-bx]"))){ c.back=c.back.filter(function(x){ return x.id!==+b.dataset.bx; }); changed(); }
   });
 
-  $("disc-open").addEventListener("click", function(){ $("disc-box").hidden=false; $("disc-open").hidden=true; $("disc-v").focus(); });
+  $("disc-open").addEventListener("click", function(){ if(!UI.cart.disc) discKind("cli"); $("disc-box").hidden=false; $("disc-open").hidden=true; $("disc-v").focus(); });
   $("disc-ok").addEventListener("click", function(){
-    var v=money($("disc-v").value), w=$("disc-why").value.trim(), t=totals(UI.cart), max=r2(t.out*DISC_MAX);
+    var raw=$("disc-v").value.trim(), t=totals(UI.cart), max=r2(t.out*DISC_MAX), emp=UI.discEmp, w=$("disc-why").value.trim();
+    var v = /%\s*$/.test(raw) ? (function(p){ return p===null ? null : r2(t.out*p/100); })(money(raw.replace("%",""))) : money(raw);
+    if(!(t.out>0)){ showErr("Escolha a peça primeiro."); return; }
     if(v===null || v<=0){ showErr("Digite o valor do desconto."); return; }
     if(v>max){ showErr("Esse desconto não pode. Fale com a retaguarda."); return; }
-    if(!w){ showErr("Escreva o motivo do desconto."); return; }
-    if(!okPw(UI.user, $("disc-pw").value)){ showErr("Senha errada. O desconto só entra com a sua senha."); return; }
-    UI.cart.disc={v:v, why:w}; $("disc-pw").value=""; $("disc-box").hidden=true; changed();
+    if(!w){ showErr(emp ? "Escreva o nome da funcionária." : "Escreva o motivo do desconto."); return; }
+    var g=liberaBy($("disc-pw").value);
+    if(!g){ showErr("Senha errada. O desconto só entra com a senha da gerente."); return; }
+    UI.cart.disc={v:v, why:w, emp:!!emp, by:g.nome}; $("disc-pw").value=""; $("disc-box").hidden=true; changed();
   });
-  $("disc-off").addEventListener("click", function(){ UI.cart.disc=null; $("disc-v").value=""; $("disc-why").value=""; $("disc-pw").value=""; $("disc-box").hidden=true; changed(); });
+  function discKind(k){ UI.discEmp = k==="func"; [].forEach.call($("disc-kind").children, function(b){ b.setAttribute("aria-pressed", String(b.dataset.k===k)); });
+    $("disc-why").placeholder = UI.discEmp ? "Nome da funcionária" : "Motivo";
+    if(UI.discEmp){ $("disc-v").value="30%"; $("disc-why").focus(); } else { $("disc-v").value=""; $("disc-v").focus(); } }
+  $("disc-kind").addEventListener("click", function(e){ var b=e.target.closest("[data-k]"); if(b) discKind(b.dataset.k); });
+  $("disc-off").addEventListener("click", function(){ discKind("cli"); UI.cart.disc=null; $("disc-v").value=""; $("disc-why").value=""; $("disc-pw").value=""; $("disc-box").hidden=true; changed(); });
 
   $("sellers").addEventListener("click", function(e){
     var b=e.target.closest("button"); if(!b) return; var c=UI.cart, was=c.canal;
@@ -946,19 +965,32 @@
       if(s.out.length) h += '<p class="ln"><span class="k">'+(s.back.length?"Saiu":"Compra")+'</span> '+s.out.map(function(l){ return (l.qty>1?l.qty+"x ":"")+esc(l.label)+" ("+brl(r2(l.price*l.qty))+")"; }).join(", ")+'</p>';
       if(s.vps.length) h += '<p class="ln"><span class="k">Vale</span> '+s.vps.map(function(v){ return esc(v.code)+" ("+brl(v.v)+")"; }).join(", ")+'</p>';
       if(s.frete) h += '<p class="ln"><span class="k">Frete</span> '+brl(s.frete)+'</p>';
-      if(s.t.disc) h += '<p class="ln"><span class="k">Desc.</span> '+brl(s.t.disc)+' · '+esc(s.disc.why)+'</p>';
+      if(s.t.disc) h += '<p class="ln"><span class="k">Desc.</span> '+brl(s.t.disc)+' · '+esc(discTxt(s))+'</p>';
+      if(s.chg && s.chg.length) h += '<p class="ln"><span class="k">Vend.</span> trocada de '+esc(s.chg[0].from)+' · autorizou '+esc(s.chg[s.chg.length-1].by)+'</p>';
       h += '<p class="ln"><span class="k">Pagou</span> <b>'+esc(payText(s))+'</b></p>';
       if(s.canceled) h += '<p class="ln"><span class="k">Motivo</span> '+esc(s.canceled.why)+'</p>';
       else if(UI.askCancel===s.n) h += '<div class="box bad"><p class="t">Cancelar a venda nº '+s.n+'? As peças voltam para o estoque, o valor sai do caixa e o cancelamento aparece na retaguarda.</p><input class="field" type="text" id="cancel-why" placeholder="Motivo" autocomplete="off" aria-label="Motivo do cancelamento">'+
         '<div class="btns"><button type="button" class="sm danger" data-cok="'+s.n+'">Cancelar a venda</button><button type="button" class="sm" data-cno="1">Voltar</button></div><p class="err" id="cancel-err" hidden></p></div>';
-      else h += '<button type="button" class="alt-link" data-cask="'+s.n+'">Cancelar esta venda</button>';
+      else if(UI.askSeller===s.n) h += '<div class="box warn"><p class="t">Trocar a vendedora da venda nº '+s.n+'</p><div class="chips" id="chg-sel">'+sellers().filter(function(x){ return x!==s.seller; }).map(function(x){ return '<button type="button" class="chip" data-chs="'+esc(x)+'" aria-pressed="'+(UI.chgTo===x)+'">'+esc(x)+'</button>'; }).join("")+'</div>'+
+        '<input class="field" type="password" inputmode="numeric" id="chg-pw" placeholder="Senha da gerente" autocomplete="off" aria-label="Senha da gerente">'+
+        '<div class="btns"><button type="button" class="sm go" data-chok="'+s.n+'">Trocar</button><button type="button" class="sm" data-cno="1">Voltar</button></div><p class="err" id="chg-err" hidden></p></div>';
+      else h += '<div class="btns"><button type="button" class="alt-link" data-chask="'+s.n+'">Trocar vendedora</button><button type="button" class="alt-link" data-cask="'+s.n+'">Cancelar esta venda</button></div>';
       return h+'</li>';
     }).join("") : '<li><p class="none">Nenhuma venda neste caixa ainda.</p></li>';
   }
   $("day").addEventListener("click", function(e){
     var b, k=curCx(); if(!k) return;
-    if((b=e.target.closest("[data-cask]"))){ UI.askCancel=+b.dataset.cask; renderDay(); $("cancel-why").focus(); return; }
-    if(e.target.closest("[data-cno]")){ UI.askCancel=null; renderDay(); return; }
+    if((b=e.target.closest("[data-cask]"))){ UI.askSeller=null; UI.askCancel=+b.dataset.cask; renderDay(); $("cancel-why").focus(); return; }
+    if(e.target.closest("[data-cno]")){ UI.askCancel=null; UI.askSeller=null; renderDay(); return; }
+    if((b=e.target.closest("[data-chask]"))){ UI.askCancel=null; UI.askSeller=+b.dataset.chask; UI.chgTo=null; renderDay(); return; }
+    if((b=e.target.closest("[data-chs]"))){ var pw=$("chg-pw").value; UI.chgTo=b.dataset.chs; renderDay(); $("chg-pw").value=pw; $("chg-pw").focus(); return; }
+    if((b=e.target.closest("[data-chok]"))){
+      var sx=k.sales.filter(function(x){ return x.n===+b.dataset.chok; })[0], ce=$("chg-err"), g=liberaBy($("chg-pw").value);
+      if(!UI.chgTo){ ce.textContent="Escolha a vendedora certa."; ce.hidden=false; return; }
+      if(!g){ ce.textContent="Senha errada. Só troca com a senha da gerente."; ce.hidden=false; return; }
+      (sx.chg || (sx.chg=[])).push({from:sx.seller, to:UI.chgTo, by:g.nome, at:Date.now()});
+      sx.seller=UI.chgTo; UI.askSeller=null; UI.chgTo=null; save("cx-"+k.id); renderDay(); return;
+    }
     if((b=e.target.closest("[data-cok]"))){
       var why=$("cancel-why").value.trim(), s=k.sales.filter(function(x){ return x.n===+b.dataset.cok; })[0], er=$("cancel-err"), vch=false;
       if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }

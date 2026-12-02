@@ -130,11 +130,12 @@
           <button class="sm disc" id="disc-open" type="button" style="justify-self:start">Desconto</button>
           <div class="box warn" id="disc-box" hidden>
             <p class="t">Desconto</p>
+            <div class="chips" id="disc-kind"><button type="button" class="chip" data-k="cli" aria-pressed="true">Cliente</button><button type="button" class="chip" data-k="func" aria-pressed="false">Funcionária · 30%</button></div>
             <div class="two">
-              <input class="field" id="disc-v" type="text" inputmode="decimal" placeholder="R$" autocomplete="off" aria-label="Valor do desconto">
+              <input class="field" id="disc-v" type="text" inputmode="decimal" placeholder="R$ ou %" autocomplete="off" aria-label="Valor do desconto">
               <input class="field" id="disc-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo do desconto">
             </div>
-            <input class="field" id="disc-pw" type="password" inputmode="numeric" placeholder="Sua senha" autocomplete="off" aria-label="Senha do caixa">
+            <input class="field" id="disc-pw" type="password" inputmode="numeric" placeholder="Senha da gerente" autocomplete="off" aria-label="Senha da gerente">
             <div class="btns">
               <button class="sm go" id="disc-ok" type="button">Aplicar</button>
               <button class="sm" id="disc-off" type="button">Sem desconto</button>
@@ -328,6 +329,8 @@
       <div class="group"><span class="lbl">Ranking de vendedoras</span><div class="kv" id="ap-rank"></div></div>
       <div class="group"><span class="lbl">Peças mais vendidas</span><div class="kv" id="ap-pecas"></div></div>
       <div class="group"><span class="lbl">Outros números</span><div class="kv" id="ap-extra"></div></div>
+      <div class="group"><span class="lbl">Descontos dados</span><div class="kv" id="ap-disc"></div></div>
+      <div class="group"><span class="lbl">Vendedora trocada</span><div class="kv" id="ap-chg"></div></div>
     </div>
     <div class="card">
       <div class="between"><h2>Bling</h2><span class="sub" id="bl-n"></span></div>
