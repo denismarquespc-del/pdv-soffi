@@ -620,9 +620,10 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var LOJA = 14888864311, CANAL = 205959504, CONSUMIDOR = 17976017943, CATEG = 14726238448, SIT_OK = 9, SIT_CANC = 12;
   var VEND = {"Shirley":15596864536,"Kamilla":15596864537,"Ana Júlia":15596864538,"Talita":15596864539,"Rebeca":15596864540,"Geovana Regina":15596864541,"Isabella":15596864543,"Dayanne":15596864544,"Milena":15596864546,"Emili":15596918803,"Geovana Aguiar":15596923650};
   var FORMA = {pix:9422011, debito:9380204, credito:9380205, dinheiro:9369882, link:9380135, vale:11806555};
-  var PONTE_ENC = {"s":"lP0/kUf9Qa8zGfzIMWZPgQ==","iv":"2C5XbM8BFtUMRs6a","ct":"4LXqI2T0VvcfnyYxTSuTobu5b4U4RaBKaOxtjnh7ky2U0m5B6F6CzOR1QpkWxHOTwnRdCObfRBBqJMBmSnDpuHq/KQJ4aKDxqgyvzcIqiRRKz9uTsNlOmzWFFvxXaOm0mhYGiseyWyP35ccuiA5EkRlU2mgq7ACvuRmxEQey8IaA","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
+  var PONTE_ENC = {"s":"RHxdQtpeecu1xCLDFw6qWA==","iv":"7089kfaWyYXLxiq/","ct":"zMVQSE346eIYLQLqquXxz78N0N2zij7rFc/arqqXHuX4VqEYmHeYmFpIBPwN1OrYMKhjO0iiqVZGutz2yXaYWaijTwRb/87jGsYiy9wCqIm81tZRvNDEqrP/Fs+ZEjzb6mLbEK5GSlUAlgV20xr8Dpa8ZSBA7R8IPJEbhNTpsi1A","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
-  var VERSION = "01/12 17:54";   // preenchido na montagem
+  var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
+  var VERSION = "02/12 08:09";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -662,7 +663,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   /* ---------- dados: ficam no aparelho e, quando a nuvem responde, também no banco do artefato ---------- */
   var LSP = "soffi-pdv2:";
   var DB = {cfg:null, meta:{wipedAt:0}, vales:{list:[]}, site:null, cx:{}};
-  var remote = null, writing = {}, dirty = {}, retried = {};
+  var remote = null;
   function lsGet(k){ try{ var v=localStorage.getItem(LSP+k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
   function lsSet(k,o){ try{ localStorage.setItem(LSP+k, JSON.stringify(o)); }catch(e){ LSFAIL=true; } }
   function lsSize(){ var n=0; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); n+=k.length+(localStorage.getItem(k)||"").length; } }catch(e){} return n; }
@@ -678,23 +679,61 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function loadLocal(){ lsKeys().forEach(function(k){ if(!isDocKey(k)) return; var o=lsGet(k); if(o && typeof o==="object") putDoc(k,o); }); }
   function setSync(s){
     var el=$("sync"); if(!el) return;
-    el.textContent = s==="on" ? "Dados salvos na nuvem. A retaguarda abre em qualquer aparelho com a conta do Denis no Claude."
-      : s==="wait" ? "A nuvem ainda não respondeu. Por enquanto os dados ficam neste aparelho." : "Dados salvos só neste aparelho.";
+    el.textContent = s==="on" ? "Dados salvos na nuvem." : "Dados salvos só neste aparelho.";
   }
+  var DEV = null, SY = {since:0, q:{}, fl:false, busy:false, at:0};
+  function devInit(){
+    DEV=lsGet("dev"); if(!DEV){ DEV="d"+Date.now().toString(36)+Math.floor(Math.random()*46656).toString(36); lsSet("dev", DEV); }
+    Object.keys(DB.cx).forEach(function(id){ var c=DB.cx[id]; if(!c.dev){ c.dev=DEV; lsSet("cx-"+id, c); } });   // o que já estava neste computador é dele
+  }
+  function mine(c){ if(!DEV) devInit(); return !!c && c.dev===DEV; }
   function push(k){
-    if(!remote) return;
-    if(writing[k]){ dirty[k]=true; return; }
-    var o=getDoc(k); if(!o) return;
-    var body; try{ body=clone(o); }catch(e){ return; }
-    writing[k]=true;
-    var ok=function(){ writing[k]=false; retried[k]=0; if(dirty[k]){ dirty[k]=false; push(k); } };
-    var fail=function(e){
-      writing[k]=false;
-      if(e && e.code==="unavailable" && !retried[k]){ retried[k]=1; setTimeout(function(){ push(k); }, 2500); return; }
-      dirty[k]=false; remote=null; setSync("local");
-    };
-    try{ remote.doc("pdv/"+k).set(body).then(ok, fail); }catch(e){ fail(e); }
+    if(k==="cfg" || k==="site") return;
+    if(k.indexOf("cx-")===0){ var o=getDoc(k); if(o && !mine(o)) return; }     // caixa de outro computador: só leitura
+    SY.q[k]=1; clearTimeout(SY.t); SY.t=setTimeout(flush, k==="vales" ? 50 : 1500);
   }
+  function flush(){
+    if(SY.fl || !ponte()) return;
+    var k=Object.keys(SY.q)[0]; if(!k) return;
+    var o=getDoc(k); delete SY.q[k];
+    if(!o){ flush(); return; }
+    SY.fl=true;
+    bcall("put", k, o).then(function(){ SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
+  }
+  // Vales: junta as duas listas pelo código; vale o registro mexido por último.
+  function mergeVales(rem){
+    var loc=DB.vales.list, map={}, chLoc=false, chRem=false, st=function(v){ return v.m||v.ts||0; };
+    loc.forEach(function(v){ map[v.code]=v; });
+    (rem.list||[]).forEach(function(v){ var l=map[v.code]; if(!l){ map[v.code]=v; chLoc=true; } else if(st(v)>st(l)){ map[v.code]=v; chLoc=true; } else if(st(v)<st(l) || v.saldo!==l.saldo || !!v.canceled!==!!l.canceled) chRem=true; });
+    if(loc.some(function(v){ return !(rem.list||[]).some(function(x){ return x.code===v.code; }); })) chRem=true;
+    if(chLoc){ DB.vales.list=Object.keys(map).map(function(c){ return map[c]; }); lsSet("vales", DB.vales); }
+    if(chRem) save("vales");
+    return chLoc;
+  }
+  function pull(){
+    if(!ponte() || SY.busy || DUP) return Promise.resolve();
+    SY.busy=true; SY.at=Date.now();
+    return bcall("docs", String(SY.since)).then(function(r){
+      SY.busy=false; var R=r.resposta; if(r.status!==200 || !R || !R.docs) return;
+      var ch=false;
+      R.docs.forEach(function(d){
+        if(d.u>SY.since) SY.since=d.u;
+        if(!isDocKey(d.k) || d.k==="cfg" || !d.v) return;
+        if(d.k==="vales"){ if(mergeVales(d.v)) ch=true; return; }
+        var loc=getDoc(d.k);
+        if(d.k.indexOf("cx-")===0){
+          if(mine(d.v) && loc) return;                               // meu caixa: vale o que está neste computador
+          if(!loc || (d.v.u||0)>(loc.u||0)){ putDoc(d.k, d.v); if(loc && mine(loc)) lsSet(d.k, d.v); ch=true; }   // caixa do outro computador fica só na memória
+          return;
+        }
+        if(!loc || (d.v.u||0)>(loc.u||0)){ putDoc(d.k, d.v); lsSet(d.k, d.v); ch=true; }
+      });
+      applyWipe(); setSync("on");
+      if(ch) refresh();
+      if(R.docs.length>=200) return pull();
+    }, function(){ SY.busy=false; });
+  }
+  function pullMaybe(){ if(Date.now()-SY.at>10000) pull(); }
   function save(k){ var o=getDoc(k); if(!o) return; o.u=Date.now(); lsSet(k,o); push(k); }
   function applyWipe(){
     var w=(DB.meta && DB.meta.wipedAt) || 0; if(!w) return;
@@ -702,40 +741,19 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if((DB.vales.u||0)<w){ DB.vales={list:[],u:w}; lsSet("vales",DB.vales); }
   }
   function connect(){
-    if(!window.claude || typeof window.claude.use!=="function"){ setSync("local"); return; }
-    var p; try{ p=window.claude.use("db"); }catch(e){ setSync("local"); return; }
-    p.then(function(db){
-      if(!db){ setSync("local"); return; }
-      var first=true, timer=setTimeout(function(){ if(first) setSync("wait"); }, 10000);
-      try{
-        db.collection("pdv").onSnapshot(function(snap){
-          var seen={}, changed=false;
-          snap.docs.forEach(function(d){
-            var data=d.data(); if(!data || !isDocKey(d.id)) return;
-            seen[d.id]=data.u||0;
-            var loc=getDoc(d.id);
-            if(!loc || (data.u||0)>(loc.u||0)){ var c=clone(data); putDoc(d.id,c); lsSet(d.id,c); changed=true; }
-          });
-          applyWipe();
-          if(!snap.metadata.fromCache && first){
-            first=false; clearTimeout(timer); remote=db; setSync("on");
-            var w=(DB.meta && DB.meta.wipedAt) || 0;
-            ["meta","vales"].concat(Object.keys(DB.cx).map(function(id){ return "cx-"+id; })).forEach(function(k){
-              var o=getDoc(k); if(!o || !o.u) return;
-              if(o.u>w && (seen[k]===undefined || o.u>seen[k])) push(k);
-            });
-          }
-          if(changed) refresh();
-        }, function(){ clearTimeout(timer); remote=null; setSync("local"); });
-      }catch(e){ clearTimeout(timer); setSync("local"); }
-    }, function(){ setSync("local"); });
+    if(!DEV) devInit();
+    SY.since=Date.now()-40*86400000;
+    if(!ponte()){ setSync("local"); return; }
+    allCx().forEach(function(c){ if(mine(c)) SY.q["cx-"+c.id]=1; }); if(DB.vales.list.length) SY.q.vales=1;
+    pull().then(function(){ flush(); });
+    setInterval(pull, 30000);
   }
 
   /* ---------- quem, caixas, números ---------- */
   function users(){ return (DB.cfg && DB.cfg.users && DB.cfg.users.length) ? DB.cfg.users : DEF_USERS; }
   function sellers(){ return (DB.cfg && DB.cfg.sellers && DB.cfg.sellers.length) ? DB.cfg.sellers : DEF_SELLERS; }
   function allCx(){ return Object.keys(DB.cx).map(function(id){ return DB.cx[id]; }); }
-  function curCx(){ var u=UI.user; if(!u) return null; return allCx().filter(function(c){ return c.status==="aberto" && c.user===u.id; })[0] || null; }
+  function curCx(){ var u=UI.user; if(!u) return null; return allCx().filter(function(c){ return c.status==="aberto" && c.user===u.id && mine(c); })[0] || null; }
   // A gaveta é uma só: quem abre recebe o que ficou no último fechamento, seja de quem for.
   // A loja tem duas gavetas: Caixa 1 e Caixa 2. Cada uma abre com o que ficou no seu último fechamento, seja de quem for.
   function gavOf(k){ return k.gav||1; }
@@ -896,14 +914,14 @@ a.btn{display:block;text-align:center;text-decoration:none}
     $("td-date").textContent = fd(t);
     $("td-loja").textContent = brl(A.fat);
     $("td-loja-sub").textContent = plural(A.n,"venda","vendas")+(A.nWhats ? " · WhatsApp "+brl(A.whats) : "")+" · neste aparelho";
-    blDayMaybe(); $("td-bling").textContent = blDayText();
+    blDayMaybe(); pullMaybe(); $("td-bling").textContent = blDayText();
     if(s && s.day===iso(t)){
       $("td-site").textContent = brl(s.paid);
       $("td-site-sub").textContent = plural(s.n,"pedido pago","pedidos pagos")+(s.nPend ? " · "+s.nPend+" aguardando pagamento" : "")+" · atualizado às "+ft(s.at);
     } else { $("td-site").textContent = "—"; $("td-site-sub").textContent = "Ainda sem número de hoje."; }
   }
   /* ---------- ponte com o Bling: fila de vendas, estoque e total da loja ---------- */
-  function ponte(){ var p=lsGet("ponte"); return p && p.u && p.k ? p : null; }
+  function ponte(){ var p=lsGet("ponte"); return p && p.k ? {u:SERVER || p.u, k:p.k} : null; }
   function bcall(m, e, c){
     var p=ponte(); if(!p) return Promise.reject(new Error("off"));
     var body=new URLSearchParams(); body.set("k",p.k); body.set("m",m); body.set("e",e); body.set("c", c ? JSON.stringify(c) : "");
@@ -1046,7 +1064,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     }).catch(fail);
   }
   function blQueue(){
-    var out=[]; allCx().forEach(function(k){ k.sales.forEach(function(s){ if(s.bl && (s.bl.st==="fila" || s.bl.st==="cancelar")) out.push({k:k, s:s}); }); });
+    var out=[]; allCx().forEach(function(k){ if(!mine(k)) return; k.sales.forEach(function(s){ if(s.bl && (s.bl.st==="fila" || s.bl.st==="cancelar")) out.push({k:k, s:s}); }); });
     var late=function(x){ var b=x.s.bl; return ((b.tries||0)+(b.net||0))>=2 ? 1e13 : 0; };
     return out.sort(function(a,b){ return (a.s.ts+late(a))-(b.s.ts+late(b)); });
   }
@@ -1068,7 +1086,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   // Venda com erro tenta de novo sozinha uma vez por dia (ao abrir o aplicativo ou entrar), sem depender da retaguarda.
   function blAuto(){
     var d=iso(Date.now()), any=false;
-    allCx().forEach(function(k){ var ch=false; k.sales.forEach(function(s){ var b=s.bl; if(b && b.st==="erro" && b.auto!==d){ b.auto=d; b.st = s.canceled ? "cancelar" : "fila"; b.tries=0; b.net=0; ch=true; } }); if(ch){ save("cx-"+k.id); any=true; } });
+    allCx().forEach(function(k){ if(!mine(k)) return; var ch=false; k.sales.forEach(function(s){ var b=s.bl; if(b && b.st==="erro" && b.auto!==d){ b.auto=d; b.st = s.canceled ? "cancelar" : "fila"; b.tries=0; b.net=0; ch=true; } }); if(ch){ save("cx-"+k.id); any=true; } });
     if(any) setTimeout(pump, 200);
   }
   function blFoot(){
@@ -1125,7 +1143,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function actGo(){
     var er=$("act-err"), code=$("act-code").value.trim().toUpperCase(); if(!code) return;
     er.hidden=true; $("act-ok").disabled=true;
-    activate(code).then(function(){ $("act-code").value=""; $("act-ok").disabled=false; renderAct(); pump(); },
+    activate(code).then(function(){ $("act-code").value=""; $("act-ok").disabled=false; renderAct(); location.reload(); },
       function(){ $("act-ok").disabled=false; er.textContent="Código errado."; er.hidden=false; });
   }
   $("act-ok").addEventListener("click", actGo);
@@ -1424,8 +1442,16 @@ a.btn{display:block;text-align:center;text-decoration:none}
     c.pays.push({id:UI.uid++, m:b.dataset.m, v:rest, parc:1}); hideErr(); renderPays();
   });
   function useVale(){
-    var c=UI.cart, code=$("vale-code").value.trim().toUpperCase().replace(/\s+/g,"");
+    var code=$("vale-code").value.trim().toUpperCase().replace(/\s+/g,"");
     if(!code){ showErr("Digite o código do vale-presente."); return; }
+    if(!ponte() || UI.valeBusy){ useVale2(); return; }
+    UI.valeBusy=true; SY.busy=false;
+    var done=function(){ UI.valeBusy=false; if(UI.view==="sell") useVale2(); }, tm=setTimeout(function(){ if(UI.valeBusy) done(); }, 4000);
+    pull().then(function(){ clearTimeout(tm); if(UI.valeBusy) done(); }, function(){ clearTimeout(tm); if(UI.valeBusy) done(); });
+  }
+  function useVale2(){
+    var c=UI.cart, code=$("vale-code").value.trim().toUpperCase().replace(/\s+/g,"");
+    if(!code) return;
     if(code.indexOf("VP-")!==0) code="VP-"+code.replace(/^VP/,"");
     var v=findVale(code);
     if(!v){ showErr("Não achei esse vale-presente. Confira o código."); return; }
@@ -1476,8 +1502,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
       t:{out:t.out,vp:t.vp,frete:t.frete,back:t.back,disc:t.disc,due:t.gross,vale:t.vale}, canceled:null,
       key:"PDV-"+gavOf(k)+"-"+now.toString(36), bl:null};
     sale.bl = {st: blNeed(sale) ? "fila" : "nao", tries:0};
-    sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); valesChanged=true; } } });
-    sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, until:v.until}); valesChanged=true; });
+    sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); v.m=Date.now(); valesChanged=true; } } });
+    sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, m:now, until:v.until}); valesChanged=true; });
     k.sales.unshift(sale); save("cx-"+k.id); if(valesChanged) save("vales"); setTimeout(pump, 50);
     UI.last=sale; UI.cart=newCart(); UI.ns=null; UI.printNow=true; renderNs();
     ["q","bq","disc-v","disc-why","disc-pw","frete","vp-v","vale-code"].forEach(function(i){ $(i).value=""; });
@@ -1549,8 +1575,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
       var used = s.vps.some(function(v){ var x=findVale(v.code); return x && x.saldo<x.v; });
       if(used){ er.textContent="O vale-presente desta venda já foi usado. Não dá para cancelar."; er.hidden=false; return; }
-      s.vps.forEach(function(v){ var x=findVale(v.code); if(x){ x.saldo=0; x.canceled=true; vch=true; } });
-      s.pays.forEach(function(p){ if(p.m==="vale"){ var u=findVale(p.code); if(u){ u.saldo=r2(u.saldo+p.v); vch=true; } } });
+      s.vps.forEach(function(v){ var x=findVale(v.code); if(x){ x.saldo=0; x.canceled=true; x.m=Date.now(); vch=true; } });
+      s.pays.forEach(function(p){ if(p.m==="vale"){ var u=findVale(p.code); if(u){ u.saldo=r2(u.saldo+p.v); u.m=Date.now(); vch=true; } } });
       s.canceled={why:why, at:Date.now(), by:UI.user.nome}; UI.askCancel=null;
       if(s.bl){ if(s.bl.id || (s.bl.bk && s.bl.bk.length)) s.bl.st="cancelar"; else if(s.bl.st==="fila" || s.bl.st==="erro") s.bl.st="nao"; } setTimeout(pump, 50);
       save("cx-"+k.id); if(vch) save("vales"); renderDay(); $("tab-n").textContent=k.sales.length;
@@ -1678,7 +1704,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(openBy(g)){ renderOpen(); return; }
     if(v===null || (!last && $("open-v").value.trim()==="")){ er.textContent="Conte o dinheiro da gaveta e digite o valor."; er.hidden=false; return; }
     var id="c"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);
-    DB.cx[id]={id:id, n:nextCxN(), gav:g, user:UI.user.id, userNome:UI.user.nome, status:"aberto", openAt:Date.now(), float:v,
+    if(!DEV) devInit();
+    DB.cx[id]={id:id, dev:DEV, n:nextCxN(), gav:g, user:UI.user.id, userNome:UI.user.nome, status:"aberto", openAt:Date.now(), float:v,
                expFloat:last ? last.closed.leave : null, openNote:note||null, sales:[], moves:[], counted:{}, tries:[], closed:null};
     save("cx-"+id); lsSet("gav", g);
     $("open-v").value=""; $("open-bad-v").value=""; $("open-bad-box").hidden=true; $("leave").value=""; UI.cashErr=null; UI.cashFail=null; UI.cart=newCart();
@@ -1825,6 +1852,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if((b=e.target.closest("[data-forceok]"))){
       var k=DB.cx[b.dataset.forceok], er=$("force-err"), leave=money($("force-leave").value), why=$("force-why").value.trim();
       if(!k || k.status!=="aberto" || !isBack(UI.user)){ UI.force=null; renderAdmin(); return; }
+      if(!mine(k)){ k.dev=DEV; }     // fechado pela retaguarda de outro aparelho: este aparelho passa a ser o dono do registro
       var last=k.tries[k.tries.length-1];
       if(leave===null || $("force-leave").value.trim()===""){ er.textContent="Digite quanto ficou na gaveta."; er.hidden=false; return; }
       if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
@@ -1841,7 +1869,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(blQueue().length){ er.textContent="Ainda há venda indo para o Bling. Espere terminar."; er.hidden=false; return; }
     Object.keys(DB.cx).forEach(function(id){
       lsDel("cx-"+id);
-      if(remote){ try{ remote.doc("pdv/cx-"+id).delete().then(function(){}, function(){}); }catch(e){} }
+      if(ponte()) bcall("del", "cx-"+id).catch(function(){});
     });
     DB.cx={}; DB.vales={list:[]}; DB.meta={wipedAt:Date.now(), live:Date.now()};
     save("meta"); save("vales");
@@ -1918,7 +1946,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   setInterval(verCheck, 300000); setTimeout(verCheck, 4000);
   try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
-  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump};
+  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }};
   route();
   connect();
 })();
