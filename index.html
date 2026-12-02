@@ -214,9 +214,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
   @page{margin:0;size:80mm auto}
   :root{padding:0!important}
   body{background:#fff!important;color:#000!important}
-  .top,#sync,.app > p,#v-done > :not(.cupom){display:none!important}
-  .app{padding:0!important;margin:0!important;max-width:none!important;display:block!important}
-  .narrow{max-width:none!important;display:block!important}
+  .top,#sync,.app > :not(#v-done),#v-done > :not(.cupom),[hidden]{display:none!important}
+  html,body{height:auto!important;min-height:0!important;overflow:visible!important}
+  .app{padding:0!important;margin:0!important;max-width:none!important;display:block!important;min-height:0!important}
+  #v-done{max-width:none!important;display:block!important;margin:0!important;padding:0!important}
+  .cupom{break-inside:avoid;page-break-inside:avoid}
   .cupom{border:0!important;border-radius:0!important;max-width:none!important;width:72mm!important;margin:0!important;padding:2mm 0 6mm!important;background:#fff!important;color:#000!important;font-size:12px}
   .cupom img{filter:none!important}
   .cupom hr{border-top-color:#000!important}
@@ -620,10 +622,10 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var LOJA = 14888864311, CANAL = 205959504, CONSUMIDOR = 17976017943, CATEG = 14726238448, SIT_OK = 9, SIT_CANC = 12;
   var VEND = {"Shirley":15596864536,"Kamilla":15596864537,"Ana Júlia":15596864538,"Talita":15596864539,"Rebeca":15596864540,"Geovana Regina":15596864541,"Isabella":15596864543,"Dayanne":15596864544,"Milena":15596864546,"Emili":15596918803,"Geovana Aguiar":15596923650};
   var FORMA = {pix:9422011, debito:9380204, credito:9380205, dinheiro:9369882, link:9380135, vale:11806555};
-  var PONTE_ENC = {"s":"9YlcHQZt6EY1VkBSLS1LDQ==","iv":"JNt0rToZuHyGKIkp","ct":"kpmgdYbAJdeJNHi9WiqjeuygM2wMN5BpIiP9Q44EArwIlgtMB9EKSBws9ZPx8vf+TFUasb+8J+mlzPO1jD73wk/eoqkV85o8K8PRETRDPuzcu/yncS4FJ0SGP0It8gpyuHwR23hYWbOe6/eDUO/RCu1ukvzi6OMDWteeCMs0SYRw","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
+  var PONTE_ENC = {"s":"2ULH7GWfvcnI1eFA4QyLMw==","iv":"v1XAB/CRtmYfFr3X","ct":"rXo+CLRqM9wL4F4yuf1aO/0dTOIFGPcEcT3G8/lWCw4g0S1S33dWdQFzjUQEiDVO9/rxS51Iv8qZM8nl5SnbdzohYe112ayGOkAZny1lhODT3NccjJg8ayzSMN868UiS99JT2/X0pJlaEeKpOszl5YGOckRjXyk92DPMrBSNoIG6","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "02/12 08:41";   // preenchido na montagem
+  var VERSION = "02/12 15:22";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.

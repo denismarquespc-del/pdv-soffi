@@ -24,9 +24,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
   @page{margin:0;size:80mm auto}
   :root{padding:0!important}
   body{background:#fff!important;color:#000!important}
-  .top,#sync,.app > p,#v-done > :not(.cupom){display:none!important}
-  .app{padding:0!important;margin:0!important;max-width:none!important;display:block!important}
-  .narrow{max-width:none!important;display:block!important}
+  .top,#sync,.app > :not(#v-done),#v-done > :not(.cupom),[hidden]{display:none!important}
+  html,body{height:auto!important;min-height:0!important;overflow:visible!important}
+  .app{padding:0!important;margin:0!important;max-width:none!important;display:block!important;min-height:0!important}
+  #v-done{max-width:none!important;display:block!important;margin:0!important;padding:0!important}
+  .cupom{break-inside:avoid;page-break-inside:avoid}
   .cupom{border:0!important;border-radius:0!important;max-width:none!important;width:72mm!important;margin:0!important;padding:2mm 0 6mm!important;background:#fff!important;color:#000!important;font-size:12px}
   .cupom img{filter:none!important}
   .cupom hr{border-top-color:#000!important}
