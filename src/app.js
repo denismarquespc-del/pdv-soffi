@@ -1,10 +1,10 @@
   var LOGO = document.querySelector(".brand img").src;
   // Padrões de teste. Os logins e as vendedoras de verdade ficam no banco (pdv/cfg) e quem muda é o Claude, a pedido do Denis.
-  var DEF_SELLERS = ["Shirley", "Ana Júlia", "Talita", "Geovana Regina", "Isabella", "Milena", "Emili", "Geovana Aguiar", "Rebeca", "Dayanne"];
+  var DEF_SELLERS = ["Shirley", "Ana Júlia", "Talita", "Geovana Regina", "Isabella", "Milena", "Emili", "Geovana Aguiar", "Rebeca", "Dayanne", "Juliana", "Manuela", "Nayara"];
   var DEF_USERS = [];   // preenchido na montagem (src/build.py), sem senha em texto
   /* ---------- Bling ---------- */
   var LOJA = 14888864311, CANAL = 205959504, CONSUMIDOR = 17976017943, CATEG = 14726238448, SIT_OK = 9, SIT_CANC = 12;
-  var VEND = {"Shirley":15596864536,"Kamilla":15596864537,"Ana Júlia":15596864538,"Talita":15596864539,"Rebeca":15596864540,"Geovana Regina":15596864541,"Isabella":15596864543,"Dayanne":15596864544,"Milena":15596864546,"Emili":15596918803,"Geovana Aguiar":15596923650};
+  var VEND = {"Shirley":15596864536,"Kamilla":15596864537,"Ana Júlia":15596864538,"Talita":15596864539,"Rebeca":15596864540,"Geovana Regina":15596864541,"Isabella":15596864543,"Dayanne":15596864544,"Milena":15596864546,"Emili":15596918803,"Geovana Aguiar":15596923650,"Juliana":15597005402,"Manuela":15597005403,"Nayara":15597005404};
   var FORMA = {pix:9422011, debito:9380204, credito:9380205, dinheiro:9369882, link:9380135, vale:11806555};
   var PONTE_ENC = null;   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
@@ -39,7 +39,8 @@
   function sum(list, f){ return r2(list.reduce(function(a,x){ return a+f(x); },0)); }
   function clone(o){ return JSON.parse(JSON.stringify(o)); }
   function plural(n, one, many){ return n+" "+(n===1?one:many); }
-  function bySku(sku){ return CATALOG.filter(function(p){ return p.sku===sku; })[0]; }
+  var SKU_IX=null, SKU_N=-1;   // índice por código: a busca não fica lenta quando o histórico cresce
+  function bySku(sku){ if(SKU_N!==CATALOG.length){ SKU_IX={}; CATALOG.forEach(function(p){ if(!SKU_IX[p.sku]) SKU_IX[p.sku]=p; }); SKU_N=CATALOG.length; } return SKU_IX[sku]; }
   function line(it){
     var l={sku:it.p.sku, label:it.p.label, price:it.p.preco, qty:it.qty};
     if(it.rel){ var have=it.chk && it.chk.st==="ok" ? Math.max(it.chk.loja,0) : 0, ns=Math.min(it.qty, it.qty-have); if(ns>0){ l.ns=ns; l.nsBy=it.rel.by; } }
@@ -48,18 +49,21 @@
 
   /* ---------- dados: ficam no aparelho e, quando a nuvem responde, também no banco do artefato ---------- */
   var LSP = "soffi-pdv2:";
-  var DB = {cfg:null, meta:{wipedAt:0}, vales:{list:[]}, site:null, cx:{}};
+  var DB = {cfg:null, meta:{wipedAt:0}, vales:{list:[]}, site:null, cx:{}, rem:{}, prod:{}, hist:{}};
   var remote = null;
   function lsGet(k){ try{ var v=localStorage.getItem(LSP+k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
   function lsSet(k,o){ try{ localStorage.setItem(LSP+k, JSON.stringify(o)); }catch(e){ LSFAIL=true; } }
   function lsSize(){ var n=0; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); n+=k.length+(localStorage.getItem(k)||"").length; } }catch(e){} return n; }
   function lsDel(k){ try{ localStorage.removeItem(LSP+k); }catch(e){} }
   function lsKeys(){ var out=[]; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && k.indexOf(LSP)===0) out.push(k.slice(LSP.length)); } }catch(e){} return out; }
-  function isDocKey(k){ return k==="cfg" || k==="meta" || k==="vales" || k==="site" || k.indexOf("cx-")===0; }
-  function getDoc(k){ return k==="cfg" ? DB.cfg : k==="meta" ? DB.meta : k==="vales" ? DB.vales : k==="site" ? DB.site : DB.cx[k.slice(3)]; }
+  function isDocKey(k){ return k==="cfg" || k==="meta" || k==="vales" || k==="site" || k.indexOf("rem-")===0 || k.indexOf("prod-")===0 || k.indexOf("hist-")===0 || k.indexOf("cx-")===0; }
+  function getDoc(k){ return k==="cfg" ? DB.cfg : k==="meta" ? DB.meta : k==="vales" ? DB.vales : k==="site" ? DB.site : k.indexOf("rem-")===0 ? DB.rem[k.slice(4)] : k.indexOf("prod-")===0 ? DB.prod[k.slice(5)] : k.indexOf("hist-")===0 ? DB.hist[k.slice(5)] : DB.cx[k.slice(3)]; }
   function putDoc(k,o){
     if(k==="cfg") DB.cfg=o; else if(k==="meta") DB.meta=o; else if(k==="site") DB.site=o;
     else if(k==="vales"){ if(!o.list) o.list=[]; DB.vales=o; }
+    else if(k.indexOf("rem-")===0){ if(!o.items) o.items=[]; DB.rem[k.slice(4)]=o; }
+    else if(k.indexOf("prod-")===0){ if(!o.sizes) o.sizes=[]; DB.prod[k.slice(5)]=o; cadSync(); }
+    else if(k.indexOf("hist-")===0){ if(!o.cx) o.cx={}; DB.hist[k.slice(5)]=o; }
     else if(k.indexOf("cx-")===0){ if(!o.sales) o.sales=[]; if(!o.moves) o.moves=[]; if(!o.tries) o.tries=[]; if(!o.counted) o.counted={}; DB.cx[k.slice(3)]=o; }
   }
   function loadLocal(){ lsKeys().forEach(function(k){ if(!isDocKey(k)) return; var o=lsGet(k); if(o && typeof o==="object") putDoc(k,o); }); }
@@ -83,8 +87,8 @@
     var k=Object.keys(SY.q)[0]; if(!k) return;
     var o=getDoc(k); delete SY.q[k];
     if(!o){ flush(); return; }
-    SY.fl=true;
-    bcall("put", k, o).then(function(){ SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
+    SY.fl=true; var u0=o.u;
+    bcall("put", k, o).then(function(r){ if(r && r.status===200 && o.u===u0 && getDoc(k)===o){ o.sv=u0; if(k==="vales" || lsGet(k)) lsSet(k,o); } SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
   }
   // Vales: o servidor é quem junta as listas. Aqui só fica o que este computador mexeu e o servidor ainda não tem (r mais alto).
   function mergeVales(rem){
@@ -103,7 +107,7 @@
     if(!ponte() || SY.busy || DUP) return Promise.resolve();
     if(!DEV) devInit();
     SY.busy=true; SY.at=Date.now();
-    return bcall("docs", SY.since+"|"+DEV).then(function(r){
+    return bcall("docs", SY.since+"|"+DEV+"|"+(Date.now()-CX_PULL)).then(function(r){
       SY.busy=false; var R=r.resposta; if(r.status!==200 || !R || !R.docs) return;
       var ch=false;
       R.docs.forEach(function(d){
@@ -133,7 +137,14 @@
     if(!DEV) devInit();
     SY.since=Date.now()-35*86400000;
     if(!ponte()){ setSync("local"); return; }
-    allCx().forEach(function(c){ if(mine(c)) SY.q["cx-"+c.id]=1; }); if(DB.vales.list.length) SY.q.vales=1;
+    // só reenvia o que o servidor ainda não confirmou
+    allCx().forEach(function(c){ if(mine(c) && c.sv!==c.u) SY.q["cx-"+c.id]=1; }); if(DB.vales.list.length) SY.q.vales=1;
+    Object.keys(DB.rem).forEach(function(id){ if(DB.rem[id].sv!==DB.rem[id].u) SY.q["rem-"+id]=1; });
+    Object.keys(DB.prod).forEach(function(id){ if(DB.prod[id].sv!==DB.prod[id].u) SY.q["prod-"+id]=1; });
+    Object.keys(DB.hist).forEach(function(id){ if(DB.hist[id].sv!==DB.hist[id].u) SY.q["hist-"+id]=1; });
+    histDocs(Date.now()-40*DAY, Date.now());
+    setTimeout(archiveRun, 8000); setInterval(archiveRun, 6*3600000);
+    setTimeout(function(){ catSyncBling(); siteLoad(); }, 5000); setInterval(function(){ catSyncBling(); siteLoad(); }, 120000);
     pull().then(function(){ flush(); });
     setInterval(pull, 30000);
   }
@@ -149,11 +160,16 @@
   function cxName(k){ return "Caixa "+gavOf(k); }
   function gavNow(){ if(!UI.gav){ var g=+lsGet("gav"); UI.gav = g===2 ? 2 : 1; } return UI.gav; }
   function openBy(g){ return allCx().filter(function(c){ return c.status==="aberto" && gavOf(c)===g; })[0] || null; }
-  function lastClosed(g){ return allCx().filter(function(c){ return c.status==="fechado" && c.closed && gavOf(c)===g; }).sort(function(a,b){ return b.closed.at-a.closed.at; })[0] || null; }
+  function lastClosed(g){
+    var l=allCx().filter(function(c){ return c.status==="fechado" && c.closed && gavOf(c)===g; }).sort(function(a,b){ return b.closed.at-a.closed.at; })[0] || null;
+    if(l) return l;
+    var h=histHeads().filter(function(x){ return x.gav===g; }).sort(function(a,b){ return b.at-a.at; })[0];
+    return h ? {id:h.id, stub:true, userNome:h.userNome, gav:h.gav, closed:{at:h.at, leave:h.leave}} : null;
+  }
   function liberaBy(pw){ return users().filter(function(u){ return (isBack(u) || u.libera) && okPw(u, pw); })[0] || null; }
   function managerBy(pw){ return users().filter(function(u){ return isBack(u) && okPw(u, pw); })[0] || null; }
-  function nextSaleN(){ var m=1000; allCx().forEach(function(c){ c.sales.forEach(function(s){ if(s.n>m) m=s.n; }); }); return m+1; }
-  function nextCxN(){ var m=0; allCx().forEach(function(c){ if(c.n>m) m=c.n; }); return m+1; }
+  function nextSaleN(){ var m=Math.max(1000, HW.sale||0); allCx().forEach(function(c){ c.sales.forEach(function(s){ if(s.n>m) m=s.n; }); }); return m+1; }
+  function nextCxN(){ var m=HW.cx||0; allCx().forEach(function(c){ if(c.n>m) m=c.n; }); return m+1; }
   function valeCode(){
     var A="ABCDEFGHJKMNPQRSTUVWXYZ23456789", c;
     do{ c="VP-"; for(var i=0;i<6;i++) c+=A.charAt(Math.floor(Math.random()*A.length)); }while(DB.vales.list.some(function(x){ return x.code===c; }));
@@ -163,7 +179,7 @@
 
   function newCart(){ return {out:[], vps:[], vales:[], back:[], seller:null, canal:"loja", frete:0, disc:null, pays:[], backOpen:false, backMode:"troca", refund:false, refundM:null}; }
   var UI = {user:null, pick:null, view:"login", cart:newCart(), uid:1, last:null, askCancel:null, mv:null, cashErr:null, cashFail:null,
-            report:null, repText:"", force:null, stale:false, histFrom:null, rk:null, ap:null, pc:null, gav:0, ns:null, printNow:false};
+            rm:{mode:"home", id:null, draft:[], ask:false}, report:null, repText:"", force:null, stale:false, histFrom:null, rk:null, ap:null, pc:null, gav:0, ns:null, printNow:false};
 
   /* ---------- contas ---------- */
   function totals(c){
@@ -249,34 +265,174 @@
     if(s.refund){ by[s.refund.m]=r2(by[s.refund.m]-s.refund.v); got=r2(got-s.refund.v); }
     return {by:by, got:got, vale:vale, parc:parc};
   }
+  function aggSale(A, S, M, s){
+    if(s.canceled){ A.canc++; A.cancV=r2(A.cancV+Math.max(s.t.due,0)); return; }
+    var g=saleGot(s), pcs=s.out.reduce(function(x,l){ return x+l.qty; },0);
+    A.n++; A.fat=r2(A.fat+g.got); A.vale=r2(A.vale+g.vale); A.pecas+=pcs; A.vpSold=r2(A.vpSold+s.t.vp);
+    Object.keys(g.by).forEach(function(m){ A.by[m]=r2(A.by[m]+g.by[m]); });
+    Object.keys(g.parc).forEach(function(n){ A.parc[n]=r2((A.parc[n]||0)+g.parc[n]); });
+    if(s.canal==="whats"){ A.whats=r2(A.whats+g.got); A.nWhats++; } else A.loja=r2(A.loja+g.got);
+    if(s.back.length) A.trocas++;
+    s.out.forEach(function(l){ if(l.ns){ A.ns.push({l:l, s:s}); A.nsN+=l.ns; } });
+    ((s.bl && s.bl.ent) || []).forEach(function(e){ if(!e.lib){ A.ns.push({l:{label:e.label, sku:e.sku, ns:e.q, nsBy:"ninguém (sem estoque sem liberação)"}, s:s}); A.nsN+=e.q; } });
+    if(s.t.disc){ A.discN++; A.discV=r2(A.discV+s.t.disc); A.discs.push(s); }
+    if(s.chg && s.chg.length) A.chg.push(s);
+    var e=S[s.seller] || (S[s.seller]={nome:s.seller, n:0, v:0, pecas:0, vale:0, tr:0});
+    e.n++; e.v=r2(e.v+g.got); e.pecas+=pcs; e.vale=r2(e.vale+g.vale); if(s.back.length) e.tr++;
+    s.out.forEach(function(l){
+      var p=bySku(l.sku), nome=(p && p.nome) || l.label, vr=(p && p.nome && l.label.indexOf(p.nome)===0 ? l.label.slice(p.nome.length).trim() : "") || "único";
+      var m=M[nome] || (M[nome]={nome:nome, n:0, v:0, vars:{}});
+      m.n+=l.qty; m.v=r2(m.v+l.price*l.qty); m.vars[vr]=(m.vars[vr]||0)+l.qty;
+    });
+  }
+  var AGG_NUM=["n","fat","vale","loja","whats","nWhats","trocas","pecas","discN","discV","canc","cancV","vpSold","nsN"];
+  function aggNew(){ return {n:0, fat:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, parc:{}, vale:0, loja:0, whats:0, nWhats:0, trocas:0, pecas:0, discN:0, discV:0, canc:0, cancV:0, vpSold:0, ns:[], nsN:0, discs:[], chg:[]}; }
+  function aggMerge(A, S, M, d){   // soma um dia já resumido
+    var x=d.a||{};
+    AGG_NUM.forEach(function(k){ A[k]=r2((A[k]||0)+(x[k]||0)); });
+    Object.keys(x.by||{}).forEach(function(m){ A.by[m]=r2((A.by[m]||0)+x.by[m]); });
+    Object.keys(x.parc||{}).forEach(function(n){ A.parc[n]=r2((A.parc[n]||0)+x.parc[n]); });
+    Object.keys(d.s||{}).forEach(function(nm){ var y=d.s[nm], e=S[nm] || (S[nm]={nome:nm, n:0, v:0, pecas:0, vale:0, tr:0}); e.n+=y.n; e.v=r2(e.v+y.v); e.pecas+=y.pecas; e.vale=r2(e.vale+(y.vale||0)); e.tr+=y.tr||0; });
+    Object.keys(d.m||{}).forEach(function(nm){ var y=d.m[nm], m=M[nm] || (M[nm]={nome:nm, n:0, v:0, vars:{}}); m.n+=y.n; m.v=r2(m.v+y.v); Object.keys(y.vars||{}).forEach(function(v){ m.vars[v]=(m.vars[v]||0)+y.vars[v]; }); });
+  }
+  function cxDays(k){   // resumo de um caixa, dia por dia
+    var D={}, out={};
+    k.sales.forEach(function(s){ var day=iso(s.ts), d=D[day] || (D[day]={A:aggNew(), S:{}, M:{}}); aggSale(d.A, d.S, d.M, s); });
+    Object.keys(D).forEach(function(day){ var d=D[day], x={by:d.A.by, parc:d.A.parc}; AGG_NUM.forEach(function(n){ x[n]=d.A[n]; }); out[day]={a:x, s:d.S, m:d.M}; });
+    return out;
+  }
   function periodAgg(P){
-    var a=P.from, b=P.to+DAY, S={}, M={};
-    var A={n:0, fat:0, by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, parc:{}, vale:0, loja:0, whats:0, nWhats:0, trocas:0, pecas:0, discN:0, discV:0, canc:0, cancV:0, vpSold:0, ns:[], nsN:0, discs:[], chg:[]};
-    allCx().forEach(function(k){ k.sales.forEach(function(s){
-      if(s.ts<a || s.ts>=b) return;
-      if(s.canceled){ A.canc++; A.cancV=r2(A.cancV+Math.max(s.t.due,0)); return; }
-      var g=saleGot(s), pcs=s.out.reduce(function(x,l){ return x+l.qty; },0);
-      A.n++; A.fat=r2(A.fat+g.got); A.vale=r2(A.vale+g.vale); A.pecas+=pcs; A.vpSold=r2(A.vpSold+s.t.vp);
-      Object.keys(g.by).forEach(function(m){ A.by[m]=r2(A.by[m]+g.by[m]); });
-      Object.keys(g.parc).forEach(function(n){ A.parc[n]=r2((A.parc[n]||0)+g.parc[n]); });
-      if(s.canal==="whats"){ A.whats=r2(A.whats+g.got); A.nWhats++; } else A.loja=r2(A.loja+g.got);
-      if(s.back.length) A.trocas++;
-      s.out.forEach(function(l){ if(l.ns){ A.ns.push({l:l, s:s}); A.nsN+=l.ns; } });
-      ((s.bl && s.bl.ent) || []).forEach(function(e){ if(!e.lib){ A.ns.push({l:{label:e.label, sku:e.sku, ns:e.q, nsBy:"ninguém (sem estoque sem liberação)"}, s:s}); A.nsN+=e.q; } });
-      if(s.t.disc){ A.discN++; A.discV=r2(A.discV+s.t.disc); A.discs.push(s); }
-      if(s.chg && s.chg.length) A.chg.push(s);
-      var e=S[s.seller] || (S[s.seller]={nome:s.seller, n:0, v:0, pecas:0, vale:0, tr:0});
-      e.n++; e.v=r2(e.v+g.got); e.pecas+=pcs; e.vale=r2(e.vale+g.vale); if(s.back.length) e.tr++;
-      s.out.forEach(function(l){
-        var p=bySku(l.sku), nome=(p && p.nome) || l.label, vr=(p && p.nome && l.label.indexOf(p.nome)===0 ? l.label.slice(p.nome.length).trim() : "") || "único";
-        var m=M[nome] || (M[nome]={nome:nome, n:0, v:0, vars:{}});
-        m.n+=l.qty; m.v=r2(m.v+l.price*l.qty); m.vars[vr]=(m.vars[vr]||0)+l.qty;
-      });
+    var a=P.from, b=P.to+DAY, S={}, M={}, A=aggNew(), here={}, seen={};
+    allCx().forEach(function(k){ here[k.id]=1; k.sales.forEach(function(s){ if(s.ts<a || s.ts>=b) return; aggSale(A, S, M, s); }); });
+    histDocs(a, b).forEach(function(H){ Object.keys(H.cx||{}).forEach(function(id){
+      if(here[id] || seen[id]) return; seen[id]=1;
+      var d=H.cx[id].d||{}; Object.keys(d).forEach(function(day){ var t=fromIso(day); if(t!==null && t>=a && t<b) aggMerge(A, S, M, d[day]); });
     }); });
     A.pieces=Object.keys(M).map(function(x){ return M[x]; }).sort(function(x,y){ return y.n-x.n || x.nome.localeCompare(y.nome); });
     A.rank=Object.keys(S).map(function(x){ return S[x]; }).sort(function(x,y){ return y.v-x.v || x.nome.localeCompare(y.nome); });
     return A;
   }
+
+  /* ---------- histórico para sempre: o servidor guarda um resumo por mês; o computador fica só com o recente ---------- */
+  var CX_PULL=10*DAY, HIST_AFTER=DAY, KEEP_LOCAL=21*DAY, HM={}, HW=lsGet("hw")||{sale:0, cx:0};
+  function ym(ms){ var d=new Date(ms); return d.getFullYear()+"-"+p2(d.getMonth()+1); }
+  function histMonths(a, b){ var out=[], d=new Date(a-7*DAY), end=b+7*DAY; d=new Date(d.getFullYear(), d.getMonth(), 1); while(d.getTime()<end && out.length<240){ out.push(ym(d.getTime())); d=new Date(d.getFullYear(), d.getMonth()+1, 1); } return out; }
+  function histEnsure(ms){
+    if(!ponte()) return;
+    ms.forEach(function(m){
+      var h=HM[m], now=Date.now(), cur = m>=ym(now-40*DAY);
+      if(h && (h.pend || !cur || now-h.at<600000)) return;
+      HM[m]={at:now, pend:true, docs:(h && h.docs) || {}};
+      bcall("pre", "hist-"+m+"-").then(function(r){
+        var docs={}; ((r.resposta && r.resposta.docs) || []).forEach(function(x){ if(x && x.v) docs[x.k]=x.v; });
+        HM[m]={at:Date.now(), docs:docs}; refresh();
+      }, function(){ HM[m].pend=false; HM[m].at=Date.now()-540000; });
+    });
+  }
+  function histDocs(a, b){
+    var ms=histMonths(a, b), out={};
+    if(a < Date.now()-(CX_PULL-DAY)) histEnsure(ms);   // só pergunta ao servidor quando o período passa do que está no aparelho
+    ms.forEach(function(m){ var h=HM[m]; if(h) Object.keys(h.docs).forEach(function(k){ out[k]=h.docs[k]; }); });
+    Object.keys(DB.hist).forEach(function(key){ if(ms.indexOf(key.slice(0,7))>=0) out["hist-"+key]=DB.hist[key]; });
+    return Object.keys(out).map(function(k){ return out[k]; });
+  }
+  function histHeads(){   // caixas fechados que já não estão inteiros neste aparelho
+    var out={}, now=Date.now();
+    histDocs(now-62*DAY, now).forEach(function(H){ Object.keys(H.cx||{}).forEach(function(id){ if(!DB.cx[id] && H.cx[id].h) out[id]=H.cx[id].h; }); });
+    return Object.keys(out).map(function(id){ return out[id]; });
+  }
+  function archiveRun(){
+    if(!ponte()) return; if(!DEV) devInit();
+    var now=Date.now(), touched={};
+    // 1) sai do computador o caixa antigo que o servidor já tem inteiro e resumido
+    Object.keys(DB.hist).forEach(function(key){
+      var H=DB.hist[key]; if(!H.sv || H.sv!==H.u) return;
+      Object.keys(H.cx).forEach(function(id){
+        var c=DB.cx[id]; if(!c || !mine(c) || c.status!=="fechado" || !c.closed) return;
+        if(now-c.closed.at<KEEP_LOCAL || c.sv!==c.u || H.cx[id].h.u!==c.u) return;
+        var lc=lastClosed(gavOf(c)); if(lc && lc.id===c.id) return;   // o último fechamento de cada gaveta fica
+        c.sales.forEach(function(s){ if(s.n>(HW.sale||0)) HW.sale=s.n; }); if(c.n>(HW.cx||0)) HW.cx=c.n; lsSet("hw", HW);
+        delete DB.cx[id]; lsDel("cx-"+id);
+      });
+    });
+    // 2) resume os caixas fechados há mais de um dia
+    allCx().forEach(function(c){
+      if(!mine(c) || c.tmp || c.status!=="fechado" || !c.closed || now-c.closed.at<HIST_AFTER) return;
+      if(c.sales.some(function(s){ return s.bl && (s.bl.st==="fila" || s.bl.st==="cancelar"); })) return;
+      var mo=ym(c.openAt), key=mo+"-"+DEV;
+      if(!DB.hist[key] && mo<ym(now-45*DAY)) return;   // mês antigo já saiu deste computador: não recria por cima
+      var H=DB.hist[key] || (DB.hist[key]={dev:DEV, cx:{}}), old=H.cx[c.id];
+      if(old && old.h.u===c.u) return;
+      var st=stats(c);
+      H.cx[c.id]={h:{id:c.id, u:c.u, n:c.n, gav:gavOf(c), user:c.user, userNome:c.userNome, openAt:c.openAt, at:c.closed.at, leave:c.closed.leave, forced:!!c.closed.forced, fat:st.fat, ns:st.n,
+                     flags:flagsOf(c, st).slice(0,80).map(function(f){ return {txt:f.txt, val:f.val||"", neg:!!f.neg}; })}, d:cxDays(c)};
+      touched[key]=1;
+    });
+    Object.keys(touched).forEach(function(key){ save("hist-"+key); });
+    // 3) resumo de mês antigo, já confirmado, também sai do computador (fica no servidor)
+    Object.keys(DB.hist).forEach(function(key){
+      var H=DB.hist[key];
+      if(H.sv===H.u && key.slice(0,7)<ym(now-45*DAY) && !Object.keys(H.cx).some(function(id){ return !!DB.cx[id]; })){ delete DB.hist[key]; lsDel("hist-"+key); }
+    });
+  }
+
+  /* ---------- vendas do site hoje (lidas no Bling a cada 30 minutos; número aproximado) ---------- */
+  var SITE_LOJA=205958810;
+  function siteLoad(){
+    if(!ponte() || !isBack(UI.user) || siteLoad.busy) return;
+    var s=DB.site, day=iso(Date.now()); if(s && s.day===day && Date.now()-s.at<30*60000) return;
+    siteLoad.busy=true; var paid=0, n=0;
+    (function pg(p){
+      bcall("get", "pedidos/vendas?pagina="+p+"&limite=100&idLoja="+SITE_LOJA+"&dataInicial="+day+"&dataFinal="+day).then(function(r){
+        var L=(r.resposta && r.resposta.data) || [];
+        L.forEach(function(o){ if(o.situacao && o.situacao.valor===2) return; n++; paid=r2(paid+(+o.total||0)); });   // 2 = cancelado
+        if(L.length>=100 && p<10){ pg(p+1); return; }
+        DB.site={day:day, paid:paid, n:n, nPend:0, at:Date.now()}; lsSet("site", DB.site); siteLoad.busy=false;
+        if(UI.view==="admin") refresh();
+      }, function(){ siteLoad.busy=false; });
+    })(1);
+  }
+
+  /* ---------- peças novas: a lista se atualiza sozinha pelo Bling, de hora em hora ---------- */
+  var CAT=lsGet("cat")||{at:0, chk:0, it:{}, q:[]}, CAT_BASE=new Date(2026,10,25).getTime();
+  function catParse(d){ var raw=String(d.nome||""); return [clean(raw.replace(/Cor:|Tamanhos?:|;/gi," ")), +d.preco||0, clean(raw.split(/\s-\s|\sCor:|\sTamanhos?:/i)[0])]; }
+  function catApply(){
+    if(typeof CATALOG==="undefined") return;
+    var ix={}; CATALOG.forEach(function(p, i){ if(ix[p.sku]===undefined) ix[p.sku]=i; });
+    Object.keys(CAT.it||{}).forEach(function(sku){
+      var v=CAT.it[sku], i=ix[sku]; if(!v){ if(i!==undefined) CATALOG[i].off=1; return; }
+      var p={sku:sku, nome:v[2]||v[0], label:v[0], preco:v[1], k:norm(sku+" "+v[0])};
+      if(i!==undefined) CATALOG[i]=p; else { ix[sku]=CATALOG.length; CATALOG.push(p); }
+    });
+    for(var j=CATALOG.length-1;j>=0;j--) if(CATALOG[j].off) CATALOG.splice(j,1);
+    SKU_N=-1;
+  }
+  function catSyncBling(){
+    if(!ponte() || catSyncBling.busy) return;
+    var now=Date.now(); if(!CAT.q) CAT.q=[]; if(!CAT.it) CAT.it={};
+    if(now-(CAT.chk||0) < (CAT.q.length ? 110000 : 3600000)) return;
+    catSyncBling.busy=true;
+    var one=function(d){ var sku=String((d && d.codigo)||""); if(!/^\d{5,}$/.test(sku)) return; CAT.it[sku] = d.situacao==="A" ? catParse(d) : 0; if(d.id && d.situacao==="A") setPid(sku, d.id); };
+    var end=function(){ CAT.chk=Date.now(); lsSet("cat", CAT); catApply(); catSyncBling.busy=false; };
+    var det=function(left){
+      if(!left || !CAT.q.length){ end(); return; }
+      var id=CAT.q[0];
+      bcall("get", "produtos/"+id).then(function(r){ var P=r.resposta && r.resposta.data; ((P && P.variacoes) || []).forEach(one); CAT.q.shift(); setTimeout(function(){ det(left-1); }, 400); },
+                                         function(){ end(); });
+    };
+    if(CAT.q.length){ det(40); return; }
+    var since=new Date((CAT.at||CAT_BASE)-2*3600000), stamp=now, ids=[];
+    var f=since.getFullYear()+"-"+p2(since.getMonth()+1)+"-"+p2(since.getDate())+" "+p2(since.getHours())+":"+p2(since.getMinutes())+":00";
+    (function pg(p){
+      bcall("get", "produtos?pagina="+p+"&limite=100&criterio=2&tipo=P&dataAlteracaoInicial="+encodeURIComponent(f)).then(function(r){
+        var L=(r.resposta && r.resposta.data) || [];
+        L.forEach(function(d){ if(d.formato==="V") ids.push(d.id); else if(d.formato==="S") one(d); });
+        if(L.length>=100 && p<8){ pg(p+1); return; }
+        CAT.q=ids; CAT.at=stamp; det(40);
+      }, function(){ CAT.chk=Date.now()-3000000; catSyncBling.busy=false; });
+    })(1);
+  }
+
   function rankHTML(A){
     return A.rank.length ? A.rank.map(function(e,i){
       return '<div class="kv-row"><span class="rk"><span class="pos">'+(i+1)+'º</span><span>'+esc(e.nome)+'<span class="sub">'+plural(e.n,"venda","vendas")+' · '+plural(e.pecas,"peça","peças")+(e.tr ? ' · '+plural(e.tr,"troca","trocas") : '')+(e.vale ? ' · '+brl(e.vale)+' pagos com vale' : '')+'</span></span></span><b>'+brl(e.v)+'</b></div>';
@@ -304,10 +460,10 @@
     $("td-date").textContent = fd(t);
     $("td-loja").textContent = brl(A.fat);
     $("td-loja-sub").textContent = plural(A.n,"venda","vendas")+(A.nWhats ? " · WhatsApp "+brl(A.whats) : "")+" · neste aparelho";
-    blDayMaybe(); pullMaybe(); $("td-bling").textContent = blDayText();
+    blDayMaybe(); pullMaybe(); siteLoad(); $("td-bling").textContent = blDayText();
     if(s && s.day===iso(t)){
       $("td-site").textContent = brl(s.paid);
-      $("td-site-sub").textContent = plural(s.n,"pedido pago","pedidos pagos")+(s.nPend ? " · "+s.nPend+" aguardando pagamento" : "")+" · atualizado às "+ft(s.at);
+      $("td-site-sub").textContent = plural(s.n,"pedido","pedidos")+" · atualizado às "+ft(s.at);
     } else { $("td-site").textContent = "—"; $("td-site-sub").textContent = "Ainda sem número de hoje."; }
   }
   /* ---------- ponte com o Bling: fila de vendas, estoque e total da loja ---------- */
@@ -942,9 +1098,23 @@
     var kind = s.back.length ? (s.refund && !s.out.length ? "Devolução" : "Troca") : "Venda";
     $("done-msg").textContent = kind+" nº "+s.n+" finalizada." + (s.refund ? " Devolva "+brl(s.refund.v)+" à cliente ("+MNAME[s.refund.m]+")." : (s.troco ? " Troco "+brl(s.troco)+"." : "")) + (s.vps.length ? " Entregue o vale-presente: o código está no cupom." : "");
     $("cupom").innerHTML = cupomHTML(s);
+    $("done-vales").innerHTML = s.vps.map(function(v, i){
+      return '<div class="box warn"><div class="between"><span class="lbl">Vale-presente · '+brl(v.v)+'</span><span class="sub">vale até '+fd(v.until)+'</span></div>'+
+        '<p class="big" style="font-size:30px;letter-spacing:.06em;user-select:all">'+esc(v.code)+'</p>'+
+        '<div class="btns"><button type="button" class="sm go" data-vcopy="'+i+'">Copiar código</button>'+
+        '<a class="sm line" style="text-decoration:none;display:inline-flex;align-items:center;color:inherit" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent(valeMsg(v))+'">Mandar no WhatsApp</a></div></div>';
+    }).join("");
     $("print").hidden = !CAN_PRINT; $("print-note").hidden = CAN_PRINT;
     if(CAN_PRINT && UI.printNow){ UI.printNow=false; setTimeout(function(){ try{ window.print(); }catch(e){} }, 60); }
   }
+  function valeMsg(v){ return "Vale-presente Sôffi\nValor: "+brl(v.v)+"\nCódigo: "+v.code+"\nVale até "+fd(v.until)+"\nPara usar, mostre este código no caixa da loja."; }
+  $("done-vales").addEventListener("click", function(e){
+    var b=e.target.closest("[data-vcopy]"); if(!b || !UI.last) return;
+    var v=UI.last.vps[+b.dataset.vcopy]; if(!v) return;
+    var ok=function(){ b.textContent="Código copiado"; setTimeout(function(){ b.textContent="Copiar código"; }, 1800); };
+    var fb=function(){ try{ var p=b.closest(".box").querySelector(".big"), r=document.createRange(); r.selectNodeContents(p); var s=getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent="Selecionado: copie"; }catch(x){} };
+    try{ navigator.clipboard.writeText(v.code).then(ok, fb); }catch(x){ fb(); }
+  });
   $("print").addEventListener("click", function(){ try{ window.print(); }catch(e){} });
   $("again").addEventListener("click", function(){ go("sell"); $("q").focus(); });
 
@@ -1103,6 +1273,7 @@
   });
 
   function renderOpen(){
+    $("open-rem").hidden = !canRec(UI.user);
     var g=gavNow(), last=lastClosed(g), busy=openBy(g);
     document.querySelectorAll("#open-gav button").forEach(function(b){ b.setAttribute("aria-pressed", String(+b.dataset.g===g)); });
     $("open-last").innerHTML = busy
@@ -1145,14 +1316,15 @@
 
   /* ---------- caixas anteriores e relatório ---------- */
   function cxLi(k){
-    var st=stats(k), c=k.closed;
+    var st=k.stub ? {fat:k.h.fat, n:k.h.ns} : stats(k), c=k.closed;
     return '<li><div class="d1"><span class="cd">'+cxName(k)+' · '+esc(k.userNome)+'</span><span class="tags">'+(c.forced?'<span class="pill bad">fechado com diferença</span>':'<span class="pill ok">bateu</span>')+'</span></div>'+
       '<p class="ln"><span class="k">Aberto</span> '+fdt(k.openAt)+'</p><p class="ln"><span class="k">Fechado</span> '+fdt(c.at)+'</p>'+
       '<p class="ln"><span class="k">Faturou</span> <b>'+brl(st.fat)+'</b> · '+plural(st.n,"venda","vendas")+' · ficou '+brl(c.leave)+' na gaveta</p>'+
       '<div><button type="button" class="sm line" data-rep="'+esc(k.id)+'">Ver relatório</button></div></li>';
   }
   function closedList(uid){
-    return allCx().filter(function(c){ return c.status==="fechado" && c.closed && (!uid || c.user===uid); }).sort(function(a,b){ return b.closed.at-a.closed.at; });
+    var old=histHeads().filter(function(h){ return !uid || h.user===uid; }).map(function(h){ return {id:h.id, stub:true, h:h, user:h.user, userNome:h.userNome, gav:h.gav, openAt:h.openAt, closed:{at:h.at, leave:h.leave, forced:h.forced}}; });
+    return allCx().filter(function(c){ return c.status==="fechado" && c.closed && (!uid || c.user===uid); }).concat(old).sort(function(a,b){ return b.closed.at-a.closed.at; });
   }
   function renderHist(){
     var list=closedList(UI.user.id);
@@ -1160,7 +1332,11 @@
     $("hist").innerHTML = list.length ? list.map(cxLi).join("") : '<li><p class="none">Você ainda não fechou nenhum caixa. Os fechamentos aparecem aqui.</p></li>';
     $("hist-back-box").hidden = !!curCx();
   }
-  function openReport(id, from){ if(!DB.cx[id]) return; UI.report={id:id, from:from}; go("report"); }
+  function openReport(id, from){
+    if(DB.cx[id]){ UI.report={id:id, from:from}; go("report"); return; }
+    if(!ponte()) return;   // caixa antigo: busca inteiro no servidor só para mostrar
+    bcall("one", "cx-"+id).then(function(r){ var d=r.resposta; if(r.status!==200 || !d || !d.v) return; putDoc("cx-"+id, d.v); DB.cx[id].tmp=1; UI.report={id:id, from:from}; go("report"); }, function(){});
+  }
   $("hist").addEventListener("click", function(e){ var b=e.target.closest("[data-rep]"); if(b) openReport(b.dataset.rep, "hist"); });
 
   function reportLines(k){
@@ -1225,6 +1401,7 @@
   function renderAdmin(){
     var boss = isBack(UI.user);
     renderToday(); renderAdminPeriod(); renderBling();
+    var rw=remWay().length, ro=remOpen(); $("ad-rem-n").textContent = [rw ? rw+" a caminho" : "", ro ? plural(ro,"diferença aberta","diferenças abertas") : ""].filter(Boolean).join(" · ");
     var live=false; $("ad-cfg").hidden = !boss; $("wipe-foot").hidden = !boss || live; if(!boss || live) $("wipe-box").hidden=true;
     var all=allCx();
     var open=all.filter(function(c){ return c.status==="aberto"; }).sort(function(a,b){ return b.openAt-a.openAt; });
@@ -1250,6 +1427,10 @@
       return '<div class="grp"><p class="sub">'+cxName(k)+' · '+esc(k.userNome)+' · '+fd(k.openAt)+'</p><div class="kv">'+F.map(function(f){
         return '<div class="kv-row"><span>'+esc(f.txt)+'</span><b class="'+(f.neg?"neg":"")+'">'+esc(f.val||"")+'</b></div>'; }).join("")+'</div></div>';
     }).join("");
+    blocks += histHeads().filter(function(h){ return h.openAt>=since && h.flags && h.flags.length; }).sort(function(a,b){ return b.openAt-a.openAt; }).map(function(h){
+      return '<div class="grp"><p class="sub">Caixa '+h.gav+' · '+esc(h.userNome)+' · '+fd(h.openAt)+'</p><div class="kv">'+h.flags.map(function(f){
+        return '<div class="kv-row"><span>'+esc(f.txt)+'</span><b class="'+(f.neg?"neg":"")+'">'+esc(f.val||"")+'</b></div>'; }).join("")+'</div></div>';
+    }).join("");
     $("ad-flags").innerHTML = blocks || '<p class="none">Nada fora do normal.</p>';
 
     $("ad-closed-n").textContent = closed.length ? plural(closed.length,"caixa","caixas") : "";
@@ -1261,7 +1442,7 @@
       return '<div class="kv-row"><span>'+esc(v.code)+' · '+brl(v.v)+' · venda nº '+v.from+' · vale até '+fd(v.until)+'</span><b>'+esc(stt)+'</b></div>';
     }).join("") : '<p class="none">Nenhum vale-presente vendido ainda.</p>';
 
-    $("ad-users").innerHTML = users().map(function(u){ return '<span class="pill '+(isBack(u)?"ink":"off")+'">'+esc(u.nome)+(isBack(u)?"":" · caixa")+'</span>'; }).join("");
+    $("ad-users").innerHTML = users().map(function(u){ return '<span class="pill '+(isBack(u)?"ink":"off")+'">'+esc(u.nome)+(isBack(u) ? "" : u.papel==="envio" ? " · envio" : " · caixa")+'</span>'; }).join("");
     $("ad-sellers").innerHTML = sellers().map(function(s){ return '<span class="pill off">'+esc(s)+'</span>'; }).join("");
   }
   $("ad-closed").addEventListener("click", function(e){ var b=e.target.closest("[data-rep]"); if(b) openReport(b.dataset.rep, "admin"); });
@@ -1298,25 +1479,365 @@
   });
 
   /* ---------- telas ---------- */
-  var VIEWS = ["login","open","sell","done","day","cash","rank","pecas","hist","report","admin"];
+
+
+  /* ---------- cadastro simples de produto novo (E-commerce cadastra; Retaguarda conserta). Em teste: ainda não mexe no Bling. ---------- */
+  // NCM por tipo. Conferidos no Bling em 08/12/2026: Blusa, Camisa e Calça. Os outros são proposta e precisam do ok do contador.
+  var TIPOS = [["Blusa","6106.10.00"],["Body","6114.30.00"],["Camisa","6206.40.00"],["Calça","6204.69.00"],["Short","6204.69.00"],["Saia","6204.53.00"],["Vestido","6204.43.00"],["Conjunto","6204.23.00"],["Casaco","6204.33.00"],["Tricô","6110.30.00"]];
+  var GRADES = {letras:["PP","P","M","G","GG"], numeros:["34","36","38","40","42","44","46"], unico:["Único"]};
+  function cadAll(){ return Object.keys(DB.prod).map(function(id){ return DB.prod[id]; }).sort(function(a,b){ return b.at-a.at; }); }
+  function cadNome(p){ return p.nome+" - "+p.cor; }
+  function cadPcs(p, dep){ return p.sizes.reduce(function(a,s){ return a+(dep ? s[dep] : s.site+s.loja); },0); }
+  function cadSync(){   // põe as peças novas na busca do PDV e das remessas
+    if(typeof CATALOG==="undefined") return;
+    SKU_N=-1;
+    for(var i=CATALOG.length-1;i>=0;i--) if(CATALOG[i].novo) CATALOG.splice(i,1);
+    cadAll().forEach(function(p){ if(p.st==="cancelado") return; p.sizes.forEach(function(s){
+      var label=p.nome+" "+p.cor+" "+s.t; CATALOG.push({sku:s.sku, nome:p.nome, label:label, preco:p.preco, k:norm(s.sku+" "+label), novo:p.id});
+    }); });
+  }
+  function cadCode(){   // código de barras de 9 números, sem repetir
+    var used={}; CATALOG.forEach(function(p){ used[p.sku]=1; }); cadAll().forEach(function(p){ p.sizes.forEach(function(s){ used[s.sku]=1; }); });
+    for(;;){ var c=String(100000000+Math.floor(Math.random()*900000000)); if(!used[c]) return c; }
+  }
+  function cadNew(){ return {tipo:"", nome:"", cor:"", preco:"", grade:"letras", q:{}}; }
+  function cadRead(){   // guarda o que está digitado antes de redesenhar
+    var C=UI.rm.cad; if(!C || !$("cad-nome")) return;
+    C.nome=$("cad-nome").value; C.cor=$("cad-cor").value; C.preco=$("cad-preco").value;
+    [].forEach.call(document.querySelectorAll("#v-rem [data-cz]"), function(el){ var t=el.dataset.cz; if(!C.q[t]) C.q[t]={site:"", loja:""}; C.q[t][el.dataset.dep]=el.value; });
+  }
+  function cadForm(C, fix){
+    var chips='<div class="chips" role="group" aria-label="Tipo de peça">'+TIPOS.map(function(t){ return '<button type="button" class="chip" data-ctipo="'+t[0]+'" aria-pressed="'+(C.tipo===t[0])+'">'+t[0]+'</button>'; }).join("")+'</div>';
+    var ncm=TIPOS.filter(function(t){ return t[0]===C.tipo; })[0];
+    var grades = fix ? '' : '<div class="chips" role="group" aria-label="Tamanhos">'+[["letras","P · M · G"],["numeros","36 · 38 · 40"],["unico","Único"]].map(function(g){ return '<button type="button" class="chip" data-cgrade="'+g[0]+'" aria-pressed="'+(C.grade===g[0])+'">'+g[1]+'</button>'; }).join("")+'</div>';
+    var sizes = fix ? C.sizes.map(function(s){ return s.t; }) : GRADES[C.grade];
+    var num=function(t, dep, ro){ var v=(C.q[t] && C.q[t][dep])||""; return ro ? '<span class="sub" style="align-self:center;text-align:center">'+(v||0)+'</span>' : '<input class="field" type="text" inputmode="numeric" data-cz="'+esc(t)+'" data-dep="'+dep+'" value="'+esc(String(v))+'" placeholder="0" aria-label="'+esc(t)+' '+dep+'" style="text-align:center">'; };
+    return '<span class="lbl">Tipo</span>'+chips+(ncm ? '<p class="sub">NCM '+ncm[1]+'</p>' : '')+
+      '<label class="lbl" for="cad-nome">Nome</label><input class="field" id="cad-nome" type="text" autocomplete="off" placeholder="Ex.: Blusa Victoria" value="'+esc(C.nome)+'">'+
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"><div class="group"><label class="lbl" for="cad-cor">Cor</label><input class="field" id="cad-cor" type="text" autocomplete="off" placeholder="Ex.: Rosa" value="'+esc(C.cor)+'"></div>'+
+      '<div class="group"><label class="lbl" for="cad-preco">Preço</label><input class="field" id="cad-preco" type="text" inputmode="decimal" autocomplete="off" placeholder="R$" value="'+esc(String(C.preco))+'"></div></div>'+
+      '<span class="lbl">Quantidade</span>'+grades+
+      '<div style="display:grid;grid-template-columns:64px repeat(2,minmax(0,1fr));gap:8px;align-items:center"><span></span><span class="lbl" style="text-align:center">Site</span><span class="lbl" style="text-align:center">Loja</span>'+
+      sizes.map(function(t){ return '<b>'+esc(t)+'</b>'+num(t,"site")+num(t,"loja",fix); }).join("")+'</div>';
+  }
+  function cadCheck(C, sizes){
+    var pr=money(C.preco), n=0;
+    if(!C.tipo) return "Escolha o tipo da peça.";
+    if(!C.nome.trim()) return "Escreva o nome.";
+    if(!C.cor.trim()) return "Escreva a cor.";
+    if(!pr) return "Escreva o preço.";
+    sizes.forEach(function(t){ var q=C.q[t]||{}; n+=(parseInt(q.site,10)||0)+(parseInt(q.loja,10)||0); });
+    return n ? "" : "Ponha a quantidade de pelo menos um tamanho.";
+  }
+  function cadSave(u){
+    var C=UI.rm.cad, sizes=GRADES[C.grade], er=cadCheck(C, sizes); if(er) return er;
+    var ncm=TIPOS.filter(function(t){ return t[0]===C.tipo; })[0][1];
+    var p={id:"p"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), st:"ativo", tipo:C.tipo, ncm:ncm, nome:clean(C.nome), cor:clean(C.cor), preco:money(C.preco), by:u.nome, at:Date.now(), sizes:[]};
+    sizes.forEach(function(t){ var q=C.q[t]||{}, si=parseInt(q.site,10)||0, lo=parseInt(q.loja,10)||0; if(si+lo>0) p.sizes.push({t:t, sku:"", site:si, loja:lo}); });
+    DB.prod[p.id]=p; p.sizes.forEach(function(s){ s.sku=cadCode(); });
+    var loja=p.sizes.filter(function(s){ return s.loja>0; });
+    if(loja.length){   // a parte da loja vai por remessa, para a loja conferir quando chegar
+      var mx=0; remAll().forEach(function(x){ if(x.n>mx) mx=x.n; });
+      var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:mx+1, st:"caminho", to:"loja", by:u.nome, at:Date.now(), prod:p.id,
+             items:loja.map(function(s){ return {sku:s.sku, label:p.nome+" "+p.cor+" "+s.t, qty:s.loja, rec:0, price:p.preco}; })};
+      DB.rem[r.id]=r; p.rem=r.id; save("rem-"+r.id);
+    }
+    save("prod-"+p.id); cadSync(); UI.rm.id=p.id; UI.rm.mode="cadver"; UI.rm.just=true; UI.rm.cad=null;
+    return "";
+  }
+  function cadFixSave(u){
+    var p=DB.prod[UI.rm.id], C=UI.rm.cad; if(!p || !isBack(u)) return "Sem permissão.";
+    var names=p.sizes.map(function(s){ return s.t; }); p.sizes.forEach(function(s){ if(!C.q[s.t]) C.q[s.t]={}; C.q[s.t].loja=s.loja; });
+    var er=cadCheck(C, names); if(er) return er;
+    p.tipo=C.tipo; p.ncm=TIPOS.filter(function(t){ return t[0]===C.tipo; })[0][1]; p.nome=clean(C.nome); p.cor=clean(C.cor); p.preco=money(C.preco);
+    p.sizes.forEach(function(s){ s.site=parseInt(C.q[s.t].site,10)||0; });
+    p.fixBy=u.nome; p.fixAt=Date.now(); save("prod-"+p.id); cadSync();
+    var r=p.rem && DB.rem[p.rem]; if(r && r.st==="caminho"){ r.items.forEach(function(i){ var s=p.sizes.filter(function(x){ return x.sku===i.sku; })[0]; if(s){ i.label=p.nome+" "+p.cor+" "+s.t; i.price=p.preco; } }); save("rem-"+r.id); }
+    UI.rm.mode="cadver"; UI.rm.cad=null; return "";
+  }
+  function cadLine(p){
+    return '<button type="button" class="res" data-cver="'+esc(p.id)+'"><span><b>'+esc(cadNome(p))+'</b><span class="sub" style="display:block">'+plural(cadPcs(p),"peça","peças")+' · '+brl(p.preco)+' · '+fd(p.at)+'</span></span>'+(p.st==="cancelado" ? '<span class="pill bad">Cancelado</span>' : p.fixAt ? '<span class="pill off">Corrigido</span>' : '')+'</button>';
+  }
+  function cadScreens(u, R){
+    var h="", p=R.id ? DB.prod[R.id] : null, back=isBack(u);
+    if(R.mode==="cad"){
+      if(!R.cad) R.cad=cadNew();
+      h+='<div class="card"><h2>Cadastrar produto</h2>'+cadForm(R.cad, false)+'<p class="err" id="rem-err" role="alert" hidden></p><button type="button" class="btn pri" data-cad="save">Cadastrar</button></div>';
+    }
+    if(R.mode==="cadver" && p){
+      var r=p.rem && DB.rem[p.rem];
+      if(R.just) h+='<p class="verdict ok" role="status">Cadastrado.'+(r ? ' '+remNo(r)+' criada para a loja conferir.' : '')+'</p>';
+      h+='<div class="card"><div class="between"><h2>'+esc(cadNome(p))+'</h2>'+(p.st==="cancelado" ? '<span class="pill bad">Cancelado</span>' : '')+'</div>'+
+        '<p class="sub">'+esc(p.tipo)+' · NCM '+esc(p.ncm)+' · '+brl(p.preco)+'<br>Cadastrou '+esc(p.by)+' · '+fdt(p.at)+(p.fixAt ? '<br>Corrigiu '+esc(p.fixBy)+' · '+fdt(p.fixAt) : '')+'</p>'+
+        '<div>'+p.sizes.map(function(s){ return '<div class="it"><div class="it-main"><div class="it-name">'+esc(s.t)+'<span class="sub">cód. '+esc(s.sku)+'</span></div><div class="it-r"><span class="sub">Site '+s.site+' · Loja '+s.loja+'</span></div></div></div>'; }).join("")+'</div>'+
+        '<div class="between"><span class="lbl">Total</span><span><b>'+plural(cadPcs(p),"peça","peças")+'</b></span></div>'+
+        (back && p.st!=="cancelado" ? '<button type="button" class="btn pri" data-cad="fix">Corrigir</button>' : '')+'</div>';
+    }
+    if(R.mode==="cadfix" && p && back){
+      if(!R.cad){ R.cad={tipo:p.tipo, nome:p.nome, cor:p.cor, preco:String(p.preco).replace(".",","), grade:"", q:{}, sizes:p.sizes}; p.sizes.forEach(function(s){ R.cad.q[s.t]={site:s.site, loja:s.loja}; }); }
+      h+='<div class="card"><h2>Corrigir cadastro</h2>'+cadForm(R.cad, true)+'<p class="err" id="rem-err" role="alert" hidden></p><button type="button" class="btn pri" data-cad="fixsave">Salvar</button>'+
+        (R.ask ? '<div class="box warn"><p class="t">Cancelar este cadastro?</p><div class="btns"><button type="button" class="sm go" data-cad="del2">Cancelar cadastro</button><button type="button" class="sm" data-cad="nodel">Voltar</button></div></div>' : '<button type="button" class="alt-link" data-cad="del" style="justify-self:center">Cancelar este cadastro</button>')+'</div>';
+    }
+    return h;
+  }
+  function cadClick(e, u, R){
+    var b;
+    if((b=e.target.closest("[data-ctipo]"))){ cadRead(); R.cad.tipo=b.dataset.ctipo; renderRem(); return true; }
+    if((b=e.target.closest("[data-cgrade]"))){ cadRead(); R.cad.grade=b.dataset.cgrade; renderRem(); return true; }
+    if((b=e.target.closest("[data-cver]"))){ goRem("cadver", b.dataset.cver); return true; }
+    if(!(b=e.target.closest("[data-cad]"))) return false;
+    var k=b.dataset.cad, er;
+    if(k==="new"){ if(u.papel==="envio" || isBack(u)) goRem("cad"); return true; }
+    if(k==="save"){ if(!(u.papel==="envio" || isBack(u))) return true; cadRead(); er=cadSave(u); if(er) remErr(er); else { renderRem(); window.scrollTo(0,0); } return true; }
+    if(k==="fix"){ if(isBack(u)){ R.mode="cadfix"; R.cad=null; R.ask=false; R.just=false; renderRem(); } return true; }
+    if(k==="fixsave"){ cadRead(); er=cadFixSave(u); if(er) remErr(er); else { renderRem(); window.scrollTo(0,0); } return true; }
+    if(k==="del"){ cadRead(); R.ask=true; renderRem(); return true; }
+    if(k==="nodel"){ cadRead(); R.ask=false; renderRem(); return true; }
+    if(k==="del2"){
+      var p=DB.prod[R.id]; if(!p || !isBack(u)) return true;
+      p.st="cancelado"; p.fixBy=u.nome; p.fixAt=Date.now(); save("prod-"+p.id); cadSync();
+      var r=p.rem && DB.rem[p.rem]; if(r && r.st==="caminho"){ r.st="cancelada"; save("rem-"+r.id); }
+      R.mode="cadver"; R.cad=null; R.ask=false; renderRem(); return true;
+    }
+    return true;
+  }
+
+  /* ---------- remessas: mercadoria que sai do Site e chega na Loja. Em teste: ainda não mexe no Bling. ---------- */
+  var LOJA_REM = ["kamilla","dai"];   // quem cuida das remessas na loja
+  function remSide(u){ return !u ? null : u.papel==="envio" ? "site" : LOJA_REM.indexOf(u.id)>=0 ? "loja" : null; }
+  function remTo(r){ return r.to==="site" ? "site" : "loja"; }
+  function remFrom(r){ return remTo(r)==="loja" ? "site" : "loja"; }
+  function canRec(u, r){ var s=remSide(u); return !!s && (!r || remTo(r)===s); }   // só confere quem está no lado que recebe
+  function pNome(p){ return p==="site" ? "E-commerce" : "Loja"; }
+  function pEm(p){ return p==="site" ? "no e-commerce" : "na loja"; }
+  function pDe(p){ return p==="site" ? "do e-commerce" : "da loja"; }
+  function pPara(p){ return p==="site" ? "para o e-commerce" : "para a loja"; }
+  function remDir(r){ return pNome(remFrom(r))+" → "+pNome(remTo(r)); }
+  function remAll(){ return Object.keys(DB.rem).map(function(id){ return DB.rem[id]; }); }
+  function canSend(u){ return !!u && (isBack(u) || !!remSide(u)); }
+  function remBy(id){ return DB.rem[id]; }
+  function remPcs(r){ return r.items.reduce(function(a,i){ return a+i.qty; },0); }
+  function remGot(r){ return r.items.reduce(function(a,i){ return a+i.rec; },0); }
+  function remDiffs(r){ return r.st==="conferida" ? r.items.filter(function(i){ return i.rec!==i.qty; }) : []; }
+  function remOpen(){ var n=0; remAll().forEach(function(r){ remDiffs(r).forEach(function(i){ if(!i.res) n++; }); }); return n; }
+  function remPrune(){   // remessa antiga e resolvida sai da memória deste aparelho (continua guardada no servidor)
+    var now=Date.now();
+    Object.keys(DB.rem).forEach(function(id){ var r=DB.rem[id], old = r.st==="cancelada" ? now-(r.u||r.at)>7*DAY : (r.st==="conferida" && !remDiffs(r).some(function(i){ return !i.res; }) && now-(r.confAt||0)>45*DAY);
+      if(old){ delete DB.rem[id]; lsDel("rem-"+id); } });
+  }
+  function remWay(){ return remAll().filter(function(r){ return r.st==="caminho"; }); }
+  function remNo(r){ return "Remessa "+String(r.n).padStart(4,"0"); }
+  function remPill(i){ var d=i.rec-i.qty; return d===0 ? '<span class="pill ok">Certo</span>' : d<0 ? '<span class="pill bad">'+(-d)+' a menos</span>' : '<span class="pill warn">'+d+' a mais</span>'; }
+  function remStPill(r){
+    if(r.st==="caminho") return '<span class="pill warn">A caminho</span>';
+    var d=remDiffs(r), o=d.filter(function(i){ return !i.res; }).length;
+    return !d.length ? '<span class="pill ok">Tudo certo</span>' : o ? '<span class="pill bad">'+plural(o,"pendência","pendências")+'</span>' : '<span class="pill off">Resolvida</span>';
+  }
+  function remIt(label, sku, sub, right){ return '<div class="it"><div class="it-main"><div class="it-name">'+esc(label)+'<span class="sub">cód. '+esc(sku)+(sub ? ' · '+esc(sub) : '')+'</span></div><div class="it-r">'+right+'</div></div></div>'; }
+  function remStep(attr, sku, n){ return '<div class="qty"><button type="button" '+attr+'="-1" data-k="'+esc(sku)+'" aria-label="Tirar uma">−</button><span>'+n+'</span><button type="button" '+attr+'="1" data-k="'+esc(sku)+'" aria-label="Pôr mais uma">+</button></div>'; }
+  function remDraftN(){ return UI.rm.draft.reduce(function(a,i){ return a+i.qty; },0); }
+  function remDraftHTML(){
+    var d=UI.rm.draft;
+    return (d.length ? d.map(function(i){ return remIt(i.label, i.sku, "", remStep("data-dq", i.sku, i.qty)); }).join("") : '<p class="none">Nenhuma peça ainda.</p>')+
+      '<div class="between" style="padding-top:12px"><span class="lbl">Total</span><span class="big" style="font-size:34px">'+plural(remDraftN(),"peça","peças")+'</span></div>';
+  }
+  function remResHTML(){
+    var q=($("rem-q") ? $("rem-q").value : "").trim(); if(!q) return "";
+    var hits=search(q, 60);
+    return hits.length ? hits.map(function(p){ return '<button type="button" class="res" data-dadd="'+esc(p.sku)+'"><span><b>'+esc(p.label)+'</b><span class="sub" style="display:block">cód. '+esc(p.sku)+'</span></span><span class="price">Adicionar</span></button>'; }).join("") : '<p class="none">Não achei essa peça.</p>';
+  }
+  function remAdd(p){ var d=UI.rm.draft, it=d.filter(function(x){ return x.sku===p.sku; })[0]; if(it) it.qty++; else d.push({sku:p.sku, label:p.label, qty:1, price:p.preco||0}); }
+  function remConfHTML(r){
+    return r.items.map(function(i){
+      var f=i.qty-i.rec;
+      var st = i.extra ? '<b style="color:var(--warn)">Não estava na remessa</b>' : f===0 ? '<b style="color:var(--ok)">Completo</b>' : f>0 ? '<b style="color:var(--bad)">'+(f===1 ? "Falta 1" : "Faltam "+f)+'</b>' : '<b style="color:var(--warn)">'+(-f)+' a mais</b>';
+      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(i.label)+'<span class="sub">'+(i.extra ? '' : 'Tem que ter '+i.qty+' · ')+st+'</span></div><div class="it-r">'+remStep("data-cq", i.sku, i.rec)+'</div></div></div>';
+    }).join("")+
+      '<div class="between" style="padding-top:12px"><span class="lbl">Contei</span><span class="big" style="font-size:34px">'+remGot(r)+' de '+remPcs(r)+'</span></div>';
+  }
+  function remReport(r){
+    var L=[], tot=0, done=r.st==="conferida";
+    L.push(remNo(r).toUpperCase()+" · "+remDir(r));
+    L.push("Enviou: "+r.by+" · "+fdt(r.at));
+    if(done) L.push("Conferiu: "+r.confBy+" · "+fdt(r.confAt));
+    L.push("");
+    r.items.forEach(function(i){
+      var d=i.rec-i.qty;
+      L.push(i.qty+"x "+i.label+" · "+brl(i.price||0)+" cada"+(done ? " · chegou "+i.rec+(d ? " ("+Math.abs(d)+(d<0 ? " a menos" : " a mais")+")" : "") : ""));
+    });
+    L.push("");
+    L.push("Enviadas: "+plural(remPcs(r),"peça","peças"));
+    if(done){ L.push("Chegaram: "+plural(remGot(r),"peça","peças")); var n=remDiffs(r).length; L.push(n ? plural(n,"peça com diferença","peças com diferença") : "Tudo certo"); }
+    return L.join("\n");
+  }
+  function remOpts(r, it){
+    var de=remFrom(r), pa=remTo(r);
+    return it.rec<it.qty
+      ? [{k:"achou", t:"Achou "+pEm(pa)}, {k:"origem", t:"Ficou "+pEm(de)}, {k:"perda", t:"Perdida"}]
+      : [{k:"fica", t:"Fica "+pEm(pa)}, {k:"volta", t:"Devolver "+pPara(de)}];
+  }
+  function remLine(r){
+    var rec = r.st==="caminho" && canRec(UI.user, r);
+    return '<button type="button" class="res" '+(rec ? 'data-conf' : 'data-ver')+'="'+esc(r.id)+'"><span><b>'+remNo(r)+'</b><span class="sub" style="display:block">'+remDir(r)+' · '+plural(remPcs(r),"peça","peças")+' · '+fd(r.at)+'</span></span>'+(rec ? '<span class="pill warn">Conferir</span>' : remStPill(r))+'</button>';
+  }
+  function renderRem(){
+    var u=UI.user, R=UI.rm, back=isBack(u), snd=canSend(u), side=remSide(u), h="", r=R.id ? remBy(R.id) : null;
+    if((R.mode==="conf" || R.mode==="ver") && !r) R.mode="home";
+    if(/^cad/.test(R.mode) && R.mode!=="cad" && !DB.prod[R.id]) R.mode="home";
+    if(R.mode==="cad" && !(back || (u && u.papel==="envio"))) R.mode="home";
+    if(R.mode==="conf" && (r.st!=="caminho" || !canRec(u, r))) R.mode="ver";
+    if(R.mode==="nova" && !snd) R.mode="home";
+    var only = !!u && u.papel==="envio" && R.mode==="home";
+    h+='<div class="between">'+(only ? '<span></span>' : '<button type="button" class="alt-link" data-rm="'+(R.mode==="home" ? "exit" : "home")+'">Voltar</button>')+'<span class="pill off">Teste</span></div>';
+    var list=function(title, arr, empty, pill){ return '<div class="card"><div class="between"><h2>'+title+'</h2>'+(pill||'')+'</div><div>'+(arr.length ? arr.map(remLine).join("") : '<p class="none">'+empty+'</p>')+'</div></div>'; };
+    if(R.mode==="home"){
+      var way=remWay().sort(function(a,b){ return b.at-a.at; }), done=remAll().filter(function(x){ return x.st==="conferida"; }).sort(function(a,b){ return b.confAt-a.confAt; }).slice(0,20);
+      if(snd) h+='<button type="button" class="btn pri" data-rm="nova">Nova remessa</button>';
+      if(u && u.papel==="envio") h+='<button type="button" class="btn sec" data-cad="new">Cadastrar produto</button>';
+      if(back){
+        var df=[]; remAll().forEach(function(x){ remDiffs(x).forEach(function(i){ if(!i.res) df.push({r:x, i:i}); }); });
+        h+='<div class="card"><div class="between"><h2>Pendências</h2>'+(df.length ? '<span class="pill bad">'+plural(df.length,"pendência","pendências")+'</span>' : '<span class="pill ok">Nenhuma</span>')+'</div>'+(df.length ? '<div>'+df.map(function(d){
+          var n=Math.abs(d.i.rec-d.i.qty), menos=d.i.rec<d.i.qty;
+          return '<div class="grp"><p class="ln"><b>'+esc(d.i.label)+'</b></p>'+
+            '<p class="ln" style="color:var(--'+(menos ? "bad" : "warn")+')"><b>Chegou '+n+' a '+(menos ? "menos" : "mais")+' '+pEm(remTo(d.r))+'</b></p>'+
+            '<p class="sub">'+remNo(d.r)+' · enviou '+d.i.qty+' · chegou '+d.i.rec+'</p>'+
+            '<div class="btns">'+remOpts(d.r, d.i).map(function(o){ return '<button type="button" class="sm line" data-res="'+o.k+'" data-id="'+esc(d.r.id)+'" data-k="'+esc(d.i.sku)+'">'+esc(o.t)+'</button>'; }).join("")+'</div></div>';
+        }).join("")+'</div>' : '')+'</div>';
+        h+=list("A caminho", way, "Nenhuma.");
+      } else {
+        var inc=way.filter(function(x){ return canRec(u, x); }), oth=way.filter(function(x){ return !canRec(u, x); });
+        h+=list("Para receber", inc, "Nada para receber.", inc.length ? '<span class="pill warn">'+plural(inc.length,"remessa","remessas")+'</span>' : '');
+        h+=list("Enviadas", oth, "Nenhuma a caminho.");
+      }
+      h+=list("Conferidas", done, "Nenhuma ainda.");
+      if(back || (u && u.papel==="envio")){ var cads=cadAll().slice(0,20); h+='<div class="card"><div class="between"><h2>Produtos cadastrados</h2></div><div>'+(cads.length ? cads.map(cadLine).join("") : '<p class="none">Nenhum ainda.</p>')+'</div></div>'; }
+    }
+    h+=cadScreens(u, R);
+    if(R.mode==="nova"){
+      if(side) R.to = side==="loja" ? "site" : "loja"; else if(R.to!=="site") R.to="loja";
+      h+='<div class="card"><div class="between"><h2>Nova remessa</h2><span class="pill ink">'+remDir({to:R.to})+'</span></div>'+
+        (side ? '' : '<div class="btns"><button type="button" class="sm '+(R.to==="loja" ? "go" : "line")+'" data-rm="to-loja">E-commerce → Loja</button><button type="button" class="sm '+(R.to==="site" ? "go" : "line")+'" data-rm="to-site">Loja → E-commerce</button></div>')+
+        '<div class="group"><input class="search" id="rem-q" type="text" autocomplete="off" placeholder="Bipe ou busque a peça" aria-label="Bipe ou busque a peça"><div class="results" id="rem-res"></div></div>'+
+        '<div id="rem-draft">'+remDraftHTML()+'</div><p class="err" id="rem-err" role="alert" hidden></p>'+
+        '<button type="button" class="btn pri" data-rm="send">Enviar</button></div>';
+    }
+    if(R.mode==="conf"){
+      h+='<div class="card"><div class="between"><h2>'+remNo(r)+'</h2><span class="pill ink">'+remDir(r)+'</span></div>'+
+        '<div class="box"><div class="between"><span class="lbl">Tem que chegar</span><span class="big" style="font-size:34px">'+plural(remPcs(r),"peça","peças")+'</span></div></div>'+
+        '<input class="search" id="rem-bip" type="text" autocomplete="off" placeholder="Bipe a peça" aria-label="Bipe a peça que chegou">'+
+        '<p class="err" id="rem-err" role="alert" hidden></p><div id="rem-conf">'+remConfHTML(r)+'</div>'+
+        (R.ask ? '<div class="box warn"><p class="t">Contei '+remGot(r)+' de '+remPcs(r)+'. Fechar assim mesmo?</p><div class="btns"><button type="button" class="sm go" data-rm="done2">Fechar</button><button type="button" class="sm" data-rm="noask">Voltar</button></div></div>' : '<button type="button" class="btn pri" data-rm="done">Terminei de conferir</button>')+'</div>';
+    }
+    if(R.mode==="ver"){
+      var cf=r.st==="conferida", tot=r.items.reduce(function(a,i){ return r2(a+(i.price||0)*i.qty); },0);
+      if(R.just) h+='<p class="verdict ok" role="status">Conferência fechada. Copie o relatório e mande no WhatsApp.</p>';
+      h+='<div class="card"><div class="between"><h2>'+remNo(r)+'</h2>'+remStPill(r)+'</div>'+
+        '<p class="sub">'+remDir(r)+'<br>Enviou '+esc(r.by)+' · '+fdt(r.at)+(cf ? '<br>Conferiu '+esc(r.confBy)+' · '+fdt(r.confAt) : '')+'</p>'+
+        '<div>'+r.items.map(function(i){
+          return '<div class="it"><div class="it-main"><div class="it-name">'+esc(i.label)+'<span class="sub">'+(cf ? 'Enviou '+i.qty+' · Chegou '+i.rec+(i.res ? ' · '+esc(i.res) : '') : brl(i.price||0)+' cada')+'</span></div><div class="it-r">'+(cf ? remPill(i) : '<span class="price">× '+i.qty+'</span>')+'</div></div></div>';
+        }).join("")+'</div>'+
+        '<div class="between"><span class="lbl">Total</span><span><b>'+plural(remPcs(r),"peça","peças")+'</b></span></div>'+
+        (r.st==="caminho" && canRec(u, r) ? '<button type="button" class="btn pri" data-conf="'+esc(r.id)+'">Conferir</button>' : '')+
+        '<button type="button" class="btn sec" data-rm="copy">Copiar relatório</button>'+
+        '<pre id="rem-rep" hidden style="white-space:pre-wrap;font:inherit;font-size:14px;margin:0;user-select:all">'+esc(remReport(r))+'</pre></div>';
+    }
+    $("v-rem").innerHTML=h;
+    var fine=false; try{ fine=window.matchMedia("(pointer:fine)").matches; }catch(e){}
+    if(fine){ var f=$("rem-q") || $("rem-bip"); if(f) f.focus(); }
+  }
+  function goRem(mode, id){ UI.rm={mode:mode||"home", id:id||null, draft:[], ask:false, to:"loja"}; go("rem"); }
+  function remErr(m){ var e=$("rem-err"); if(!e) return; e.textContent=m||""; e.hidden=!m; }
+  function remCount(sku, n){
+    var r=remBy(UI.rm.id); if(!r || r.st!=="caminho") return;
+    var it=r.items.filter(function(x){ return x.sku===sku; })[0];
+    if(!it){ var p=bySku(sku); if(!p || n<0){ remErr("Não achei essa peça."); return; } it={sku:p.sku, label:p.label, qty:0, rec:0, extra:true, price:p.preco||0}; r.items.push(it); }
+    it.rec=Math.max(0, it.rec+n);
+    if(it.extra && it.rec===0) r.items=r.items.filter(function(x){ return x!==it; });
+    UI.rm.ask=false; save("rem-"+r.id); remErr(""); $("rem-conf").innerHTML=remConfHTML(r);
+  }
+  function remFinish(){
+    var r=remBy(UI.rm.id); if(!r || r.st!=="caminho" || !canRec(UI.user, r)) return;
+    r.st="conferida"; r.confBy=UI.user.nome; r.confAt=Date.now(); save("rem-"+r.id); UI.rm.mode="ver"; UI.rm.ask=false; UI.rm.just=true; renderRem(); window.scrollTo(0,0);
+  }
+  $("v-rem").addEventListener("click", function(e){
+    var b, R=UI.rm, u=UI.user;
+    if(cadClick(e, u, R)) return;
+    if((b=e.target.closest("[data-rm]"))){
+      var k=b.dataset.rm;
+      if(k==="exit"){ route(); return; }
+      if(k==="home"){ goRem(); return; }
+      if(k==="nova"){ if(canSend(u)) goRem("nova"); return; }
+      if(k==="to-loja" || k==="to-site"){ R.to = k==="to-site" ? "site" : "loja"; renderRem(); return; }
+      if(k==="send"){
+        if(!canSend(u)) return;
+        if(!R.draft.length){ remErr("Ponha pelo menos uma peça."); return; }
+        var mx=0; remAll().forEach(function(x){ if(x.n>mx) mx=x.n; });
+        var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:mx+1, st:"caminho", to:(R.to==="site" ? "site" : "loja"), by:u.nome, at:Date.now(), items:R.draft.map(function(i){ return {sku:i.sku, label:i.label, qty:i.qty, rec:0, price:i.price||0}; })};
+        DB.rem[r.id]=r; save("rem-"+r.id); goRem("ver", r.id); return;
+      }
+      if(k==="done"){ var rr=remBy(R.id); if(rr && remGot(rr)!==remPcs(rr)){ R.ask=true; renderRem(); } else remFinish(); return; }
+      if(k==="done2"){ remFinish(); return; }
+      if(k==="noask"){ R.ask=false; renderRem(); return; }
+      if(k==="copy"){
+        var cr=remBy(R.id); if(!cr) return; var txt=remReport(cr);
+        var okc=function(){ b.textContent="Relatório copiado"; setTimeout(function(){ b.textContent="Copiar relatório"; }, 1800); };
+        var fbc=function(){ try{ var pre=$("rem-rep"); pre.hidden=false; var rg=document.createRange(); rg.selectNodeContents(pre); var sl=getSelection(); sl.removeAllRanges(); sl.addRange(rg); b.textContent="Selecionado: copie"; }catch(x){} };
+        try{ navigator.clipboard.writeText(txt).then(okc, fbc); }catch(x){ fbc(); }
+        return;
+      }
+    }
+    if((b=e.target.closest("[data-conf]"))){ if(canRec(u, remBy(b.dataset.conf))) goRem("conf", b.dataset.conf); return; }
+    if((b=e.target.closest("[data-ver]"))){ goRem("ver", b.dataset.ver); return; }
+    if((b=e.target.closest("[data-dadd]"))){ var p=bySku(b.dataset.dadd); if(p){ remAdd(p); remErr(""); $("rem-draft").innerHTML=remDraftHTML(); } return; }
+    if((b=e.target.closest("[data-dq]"))){
+      var it=R.draft.filter(function(x){ return x.sku===b.dataset.k; })[0]; if(!it) return;
+      it.qty+= +b.dataset.dq; if(it.qty<=0) R.draft=R.draft.filter(function(x){ return x!==it; });
+      $("rem-draft").innerHTML=remDraftHTML(); return;
+    }
+    if((b=e.target.closest("[data-cq]"))){ remCount(b.dataset.k, +b.dataset.cq); return; }
+    if((b=e.target.closest("[data-res]"))){
+      if(!isBack(u)) return;
+      var x=remBy(b.dataset.id), i=x && x.items.filter(function(y){ return y.sku===b.dataset.k; })[0]; if(!i) return;
+      var op=remOpts(x, i).filter(function(o){ return o.k===b.dataset.res; })[0]; if(!op) return;
+      i.res=op.t; i.resK=op.k; i.resBy=u.nome; i.resAt=Date.now(); save("rem-"+x.id); renderRem();
+    }
+  });
+  $("v-rem").addEventListener("input", function(e){ if(e.target.id==="rem-q") $("rem-res").innerHTML=remResHTML(); });
+  $("v-rem").addEventListener("keydown", function(e){
+    if(e.key!=="Enter") return;
+    var t=e.target, v=t.value.trim(); if(!v) return;
+    if(t.id==="rem-q"){ var p=bySku(v); if(p){ e.preventDefault(); remAdd(p); t.value=""; $("rem-res").innerHTML=""; remErr(""); $("rem-draft").innerHTML=remDraftHTML(); } return; }
+    if(t.id==="rem-bip"){ e.preventDefault(); t.value=""; remCount(v, 1); }
+  });
+  $("ad-rem").addEventListener("click", function(){ goRem(); });
+  $("rem-alert").addEventListener("click", function(){ if(canRec(UI.user)) goRem(); });
+  $("open-rem").addEventListener("click", function(){ goRem(); });
+
+  var VIEWS = ["login","open","sell","done","day","cash","rank","pecas","hist","report","rem","admin"];
   function go(v, keep){
     var u=UI.user, k=curCx(), isCx = !!u && !isBack(u);
     UI.view=v; UI.stale=false;
     VIEWS.forEach(function(x){ $("v-"+x).hidden = x!==v; });
-    $("tabs").hidden = !(isCx && k && ["sell","done","day","cash","rank","pecas","hist","report"].indexOf(v)>=0);
+    $("tabs").hidden = !(isCx && k && ["sell","done","day","cash","rank","pecas","hist","report","rem"].indexOf(v)>=0);
+    document.querySelector('#tabs [data-t="rem"]').hidden = !canRec(u);
+    var rw=remWay().filter(function(r){ return canRec(u, r); }), ra=$("rem-alert");
+    ra.hidden = !rw.length || v==="rem" || v==="login";
+    if(rw.length) ra.textContent = plural(rw.length,"remessa","remessas")+" para receber · "+plural(rw.reduce(function(a,r){ return a+remPcs(r); },0),"peça","peças")+" · Tocar para conferir";
+    document.querySelector('#tabs [data-t="rem"]').textContent = "Remessas"+(rw.length ? " · "+rw.length : "");
     document.querySelectorAll("#tabs button").forEach(function(b){ b.setAttribute("aria-pressed", String(b.dataset.t===v || (v==="done" && b.dataset.t==="sell") || (v==="report" && b.dataset.t==="hist"))); });
     $("who").hidden = !u;
     $("who-n").textContent = u ? (isBack(u) ? (u.nome==="Retaguarda" ? u.nome : "Retaguarda · "+u.nome) : u.nome+(k ? " · "+cxName(k) : "")) : "";
-    $("where").textContent = isBack(u) ? "Retaguarda" : "PDV · Loja";
+    $("where").textContent = isBack(u) ? "Retaguarda" : (u && u.papel==="envio") ? "Remessas · Site" : "PDV · Loja";
     $("tab-n").textContent = k ? k.sales.length : 0;
     if(v==="login") renderLogin(); if(v==="open") renderOpen(); if(v==="sell") renderSell(); if(v==="done") renderDone();
-    if(v==="day") renderDay(); if(v==="rank") renderRank(); if(v==="pecas") renderPecas(); if(v==="cash") renderCash(); if(v==="hist") renderHist(); if(v==="report") renderReport(); if(v==="admin") renderAdmin();
+    if(v==="day") renderDay(); if(v==="rank") renderRank(); if(v==="pecas") renderPecas(); if(v==="cash") renderCash(); if(v==="hist") renderHist(); if(v==="report") renderReport(); if(v==="rem") renderRem(); if(v==="admin") renderAdmin();
     if(!keep) window.scrollTo(0,0);
   }
   function route(){
     var u=UI.user;
     if(!u){ go("login"); return; }
     if(isBack(u)){ go("admin"); return; }
+    if(u.papel==="envio"){ goRem(); return; }
     go(curCx() ? "sell" : "open");
   }
   // Chegou dado novo de outro aparelho: redesenha sem atrapalhar quem está digitando.
@@ -1340,9 +1861,9 @@
     go(v, true);
   }
   document.addEventListener("focusout", function(){ if(UI.stale) setTimeout(function(){ if(UI.stale) refresh(); }, 50); });
-  $("tabs").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b) go(b.dataset.t); });
+  $("tabs").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; if(b.dataset.t==="rem") goRem(); else go(b.dataset.t); });
 
-  loadLocal(); applyWipe();
+  loadLocal(); applyWipe(); catApply(); cadSync(); remPrune();
   window.addEventListener("online", function(){ pump(); blFoot(); }); window.addEventListener("offline", blFoot);
   BL.pid = lsGet("pid") || {};
   setInterval(pump, 30000); setTimeout(pump, 800); setTimeout(blAuto, 1500);
@@ -1367,7 +1888,7 @@
   }
   setInterval(verCheck, 300000); setTimeout(verCheck, 4000);
   try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
-  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }};
+  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, hm:function(){ return HM; }, cat:function(){ return CAT; }};
   route();
   connect();
 })();

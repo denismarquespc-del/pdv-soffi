@@ -9,10 +9,13 @@
         <button type="button" data-t="rank" aria-pressed="false">Ranking</button>
         <button type="button" data-t="pecas" aria-pressed="false">Peças</button>
         <button type="button" data-t="hist" aria-pressed="false">Caixas anteriores</button>
+        <button type="button" data-t="rem" aria-pressed="false" hidden>Remessas</button>
       </nav>
       <div class="who" id="who" hidden><span id="who-n"></span><button class="alt-link" id="logout" type="button">Sair</button></div>
     </div>
   </header>
+
+  <button type="button" class="verdict wait rem-alert" id="rem-alert" hidden></button>
 
   <!-- ENTRAR -->
   <section class="narrow" id="v-login" aria-label="Entrar">
@@ -58,6 +61,7 @@
       <p class="err" id="open-err" role="alert" hidden></p>
       <button class="btn pri" id="open-ok" type="button">Abrir caixa</button>
       <button class="btn sec" id="open-cancel" type="button">Cancelar</button>
+      <button class="btn sec" id="open-rem" type="button" hidden>Remessas</button>
       <button class="alt-link" id="open-bad" type="button">O dinheiro da gaveta não bate</button>
       <div class="box bad" id="open-bad-box" hidden>
         <p class="t">O caixa abre com o valor do sistema e a diferença vai para a retaguarda.</p>
@@ -184,6 +188,7 @@
   <!-- VENDA FINALIZADA -->
   <section class="narrow" id="v-done" aria-label="Venda finalizada" hidden>
     <p class="verdict ok" id="done-msg" role="status"></p>
+    <div id="done-vales"></div>
     <div class="cupom" id="cupom"></div>
     <button class="btn sec" id="print" type="button" hidden>Imprimir cupom de novo</button>
     <p class="sub center" id="print-note">Dentro do Claude a página não imprime. No arquivo de teste e no PDV de verdade o cupom sai sozinho na impressora.</p>
@@ -302,7 +307,13 @@
   </section>
 
   <!-- RETAGUARDA (só o Denis) -->
+  <section class="narrow" id="v-rem" aria-label="Remessas" hidden></section>
+
   <section class="narrow" id="v-admin" aria-label="Retaguarda" hidden>
+    <div class="card">
+      <div class="between"><h2>Remessas</h2><span class="sub" id="ad-rem-n"></span></div>
+      <button class="btn sec" id="ad-rem" type="button">Abrir remessas</button>
+    </div>
     <div class="card">
       <div class="between"><h2>Hoje</h2><span class="sub" id="td-date"></span></div>
       <div class="duo">
