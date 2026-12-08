@@ -644,7 +644,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var PONTE_ENC = {"s":"o7OJtQq6Xh7P+jHNXzrO/g==","iv":"VfEHM4sZ7WEaezKf","ct":"9gYB+XIo0+LPthHTZwJjuA2GpCeGHXkJB9vgO6gN671hr2ZMiHlCCCDE3YKor1a8wd5bIwLYCcndQvkMjcUWwPCaQRpta9Wmjc+HYzKOw+wEqAQH8Pdln7AA9xoV74ydSG+0BWwAMtFkHCYtwV67LA+hFHwM2pyODlBxgzjLbAbq","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "08/12 12:34";   // preenchido na montagem
+  var VERSION = "08/12 12:48";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -1012,7 +1012,10 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
 
   /* ---------- histórico antigo: vendas feitas no caixa do Bling (pedidos sem número do PDV próprio), lidas uma a uma ---------- */
-  var IMP=lsGet("imp")||{st:"", day:"", n:0, tot:0, cur:null}, IMP_END="2026-02-01", IMP_T=null, IMP_BUSY=false;
+  var IMP_VER=2, IMP=lsGet("imp")||{}, IMP_END="2026-02-01", IMP_T=null, IMP_BUSY=false;
+  if(IMP.ver!==IMP_VER) IMP={ver:IMP_VER, st:"", day:"", top:"", end:"", n:0, tot:0, cur:null};   // regra nova de pagamento: recomeça do zero
+  // formas de pagamento do caixa do Bling que o PDV novo não usa
+  var FORMA_OLD={9421459:"pix", 9369888:"pix", 9369884:"credito", 9369887:"troca", 9936510:"troca", 9369886:"crediario", 9380000:"boleto"};
   var VEND_ID={}; Object.keys(VEND).forEach(function(n){ VEND_ID[VEND[n]]=n; });
   var FORMA_ID={}; Object.keys(FORMA).forEach(function(m){ FORMA_ID[FORMA[m]]=m; });
   function impSave(){ lsSet("imp", IMP); }
@@ -1024,35 +1027,49 @@ a.btn{display:block;text-align:center;text-decoration:none}
       var nome=(p && p.nome) || clean(raw.split(/\s-\s|\sCor:|\sTamanhos?:/i)[0]) || "Sem nome", vr=(full.indexOf(nome)===0 ? full.slice(nome.length).trim() : "") || "único";
       pcs+=q; var m=D.m[nome] || (D.m[nome]={nome:nome, n:0, v:0, vars:{}}); m.n+=q; m.v=r2(m.v+(+it.valor||0)*q); m.vars[vr]=(m.vars[vr]||0)+q;
     });
-    if(tot>=1) A.n++; else A.trocas++;
-    A.fat=r2(A.fat+tot); A.loja=r2(A.loja+tot); A.pecas+=pcs;
+    var cred=0;   // vale-presente e crédito de devolução não são dinheiro novo
     (o.parcelas||[]).forEach(function(p){
-      var v=+p.valor||0, f=FORMA_ID[p.formaPagamento && p.formaPagamento.id] || "outros";
-      if(f==="vale"){ A.vale=r2(A.vale+v); return; }
+      var v=+p.valor||0, fid=p.formaPagamento && p.formaPagamento.id, f=FORMA_ID[fid] || FORMA_OLD[fid] || "outros";
+      if(f==="vale" || f==="troca"){ cred=r2(cred+v); return; }
       A.by[f]=r2((A.by[f]||0)+v); if(f==="credito"){ nc++; vc=r2(vc+v); }
     });
+    var troca = cred>0 || tot<1; tot=Math.max(0, r2(tot-cred));
+    if(tot>=1) A.n++; if(troca) A.trocas++;
+    A.fat=r2(A.fat+tot); A.loja=r2(A.loja+tot); A.vale=r2(A.vale+cred); A.pecas+=pcs;
     if(nc>1) A.parc[nc]=r2((A.parc[nc]||0)+vc);
     var dv=o.desconto ? (+o.desconto.valor||0) : 0; if(dv>0 && o.desconto.unidade!=="REAL") dv=r2((+o.totalProdutos||0)*dv/100);
     if(dv>0){ A.discN++; A.discV=r2(A.discV+dv); }
     var vid=o.vendedor && o.vendedor.id, nm=VEND_ID[vid] || (vid ? "Outra ("+String(vid).slice(-4)+")" : "Sem vendedora");
-    var e=D.s[nm] || (D.s[nm]={nome:nm, n:0, v:0, pecas:0, vale:0, tr:0}); if(tot>=1) e.n++; else e.tr++; e.v=r2(e.v+tot); e.pecas+=pcs;
+    var e=D.s[nm] || (D.s[nm]={nome:nm, n:0, v:0, pecas:0, vale:0, tr:0}); if(tot>=1) e.n++; if(troca) e.tr++; e.v=r2(e.v+tot); e.vale=r2(e.vale+cred); e.pecas+=pcs;
   }
-  function impFlush(){   // grava o mês em andamento no servidor
-    var c=IMP.cur; if(!c || !Object.keys(c.cx).length) return;
-    DB.hist[c.mo+"-bling"]={dev:"bling", cx:c.cx}; save("hist-"+c.mo+"-bling"); delete HM[c.mo];
+  function impFlush(done){   // junta o mês em andamento com o que o servidor já tem e grava
+    var c=IMP.cur; done=done||function(){};
+    if(!c || !Object.keys(c.cx).length){ done(true); return; }
+    bcall("pre", "hist-"+c.mo+"-").then(function(r){
+      if(r.status!==200){ done(false); return; }
+      var all={}; ((r.resposta && r.resposta.docs) || []).forEach(function(x){ if(x.k==="hist-"+c.mo+"-bling" && x.v && x.v.cx) all=x.v.cx; });
+      Object.keys(c.cx).forEach(function(id){ all[id]=c.cx[id]; });
+      DB.hist[c.mo+"-bling"]={dev:"bling", cx:all}; save("hist-"+c.mo+"-bling"); delete HM[c.mo]; done(true);
+    }, function(){ done(false); });
   }
   function impStep(){
     if(IMP_BUSY || IMP.st!=="run" || !ponte() || !isBack(UI.user)) return;
-    if(IMP.day<IMP_END){ impFlush(); IMP.st="done"; IMP.cur=null; impSave(); refresh(); return; }
+    var later=function(){ IMP_BUSY=false; clearTimeout(IMP_T); IMP_T=setTimeout(impStep, 20000); };
+    if(IMP.day<(IMP.end||IMP_END)){
+      IMP_BUSY=true; impFlush(function(ok){ if(!ok){ later(); return; } IMP_BUSY=false; IMP.st="done"; IMP.cur=null; impSave(); refresh(); });
+      return;
+    }
     IMP_BUSY=true;
-    var day=IMP.day, ids=[], D=impDayNew(), k=0;
-    var fail=function(){ IMP_BUSY=false; clearTimeout(IMP_T); IMP_T=setTimeout(impStep, 20000); };
-    var endDay=function(){
-      var mo=day.slice(0,7); if(IMP.cur && IMP.cur.mo!==mo){ impFlush(); IMP.cur=null; }
-      if(!IMP.cur) IMP.cur={mo:mo, cx:{}};
+    var day=IMP.day, ids=[], D=impDayNew(), k=0, fail=later;
+    var put=function(){
+      var mo=day.slice(0,7); if(!IMP.cur) IMP.cur={mo:mo, cx:{}};
       if(ids.length) IMP.cur.cx["bl-"+day]={d:(function(){ var o={}; o[day]=D; return o; })()};
       IMP.n+=k; IMP.tot=r2(IMP.tot+D.a.fat); IMP.day=iso(fromIso(day)-12*3600000); impSave();
       IMP_BUSY=false; if(UI.view==="admin") impText(); clearTimeout(IMP_T); IMP_T=setTimeout(impStep, 350);
+    };
+    var endDay=function(){
+      if(IMP.cur && IMP.cur.mo!==day.slice(0,7)){ impFlush(function(ok){ if(!ok){ fail(); return; } IMP.cur=null; put(); }); return; }
+      put();
     };
     var det=function(){
       if(IMP.st!=="run"){ IMP_BUSY=false; return; }
@@ -1075,14 +1092,17 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function impText(){
     var c=$("ad-imp-card"); if(!c) return; c.hidden = !isBack(UI.user) || !ponte();
     var t=$("ad-imp-txt"), b=$("ad-imp"), d=IMP.day ? fd(fromIso(IMP.day)) : "";
-    if(IMP.st==="done"){ t.textContent="Pronto: "+plural(IMP.n,"venda antiga guardada","vendas antigas guardadas")+" · "+brl(IMP.tot)+"."; b.hidden=true; }
-    else if(IMP.st==="run"){ t.textContent="Importando… já em "+d+" · "+plural(IMP.n,"venda","vendas")+". Deixe a Retaguarda aberta."; b.hidden=false; b.textContent="Pausar"; }
-    else if(IMP.st==="pause"){ t.textContent="Parado em "+d+" · "+plural(IMP.n,"venda","vendas")+"."; b.hidden=false; b.textContent="Continuar"; }
-    else { t.textContent="Traz as vendas antigas do caixa do Bling para os relatórios. Leva algumas horas. Deixe a Retaguarda aberta."; b.hidden=false; b.textContent="Importar do Bling"; }
+    b.hidden=false;
+    if(IMP.st==="done"){ t.textContent="Pronto: "+plural(IMP.n,"venda antiga guardada","vendas antigas guardadas")+" · "+brl(IMP.tot)+" · até "+fd(fromIso(IMP.top))+"."; b.textContent="Importar o que falta"; b.hidden = IMP.top>=iso(Date.now()-DAY); }
+    else if(IMP.st==="run"){ t.textContent="Importando… já em "+d+" · "+plural(IMP.n,"venda","vendas")+". Deixe a Retaguarda aberta."; b.textContent="Pausar"; }
+    else if(IMP.st==="pause"){ t.textContent="Parado em "+d+" · "+plural(IMP.n,"venda","vendas")+"."; b.textContent="Continuar"; }
+    else { t.textContent="Traz as vendas antigas do caixa do Bling para os relatórios. Leva algumas horas. Deixe a Retaguarda aberta."; b.textContent="Importar do Bling"; }
   }
   function impToggle(){
+    var y=iso(Date.now()-DAY);
     if(IMP.st==="run"){ IMP.st="pause"; impFlush(); }
-    else { if(!IMP.day) IMP.day=iso(Date.now()-DAY); IMP.st="run"; }
+    else if(IMP.st==="done"){ if(IMP.top>=y) return; IMP.end=iso(fromIso(IMP.top)+36*3600000); IMP.top=y; IMP.day=y; IMP.st="run"; }   // só os dias que ainda não entraram
+    else { if(!IMP.day){ IMP.day=y; IMP.top=y; } IMP.st="run"; }
     impSave(); impText(); impStep();
   }
 
