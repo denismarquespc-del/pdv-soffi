@@ -376,6 +376,81 @@
     });
   }
 
+  /* ---------- histórico antigo: vendas feitas no caixa do Bling (pedidos sem número do PDV próprio), lidas uma a uma ---------- */
+  var IMP=lsGet("imp")||{st:"", day:"", n:0, tot:0, cur:null}, IMP_END="2026-02-01", IMP_T=null, IMP_BUSY=false;
+  var VEND_ID={}; Object.keys(VEND).forEach(function(n){ VEND_ID[VEND[n]]=n; });
+  var FORMA_ID={}; Object.keys(FORMA).forEach(function(m){ FORMA_ID[FORMA[m]]=m; });
+  function impSave(){ lsSet("imp", IMP); }
+  function impDayNew(){ var x={by:{pix:0,debito:0,credito:0,dinheiro:0,link:0}, parc:{}}; AGG_NUM.forEach(function(k){ x[k]=0; }); return {a:x, s:{}, m:{}}; }
+  function impAdd(D, o){   // soma um pedido do Bling no dia
+    var A=D.a, tot=+o.total||0, pcs=0, nc=0, vc=0;
+    (o.itens||[]).forEach(function(it){
+      var q=+it.quantidade||0, p=bySku(String(it.codigo||"")), raw=String(it.descricao||""), full=clean(raw.replace(/Cor:|Tamanhos?:|;/gi," "));
+      var nome=(p && p.nome) || clean(raw.split(/\s-\s|\sCor:|\sTamanhos?:/i)[0]) || "Sem nome", vr=(full.indexOf(nome)===0 ? full.slice(nome.length).trim() : "") || "único";
+      pcs+=q; var m=D.m[nome] || (D.m[nome]={nome:nome, n:0, v:0, vars:{}}); m.n+=q; m.v=r2(m.v+(+it.valor||0)*q); m.vars[vr]=(m.vars[vr]||0)+q;
+    });
+    if(tot>=1) A.n++; else A.trocas++;
+    A.fat=r2(A.fat+tot); A.loja=r2(A.loja+tot); A.pecas+=pcs;
+    (o.parcelas||[]).forEach(function(p){
+      var v=+p.valor||0, f=FORMA_ID[p.formaPagamento && p.formaPagamento.id] || "outros";
+      if(f==="vale"){ A.vale=r2(A.vale+v); return; }
+      A.by[f]=r2((A.by[f]||0)+v); if(f==="credito"){ nc++; vc=r2(vc+v); }
+    });
+    if(nc>1) A.parc[nc]=r2((A.parc[nc]||0)+vc);
+    var dv=o.desconto ? (+o.desconto.valor||0) : 0; if(dv>0 && o.desconto.unidade!=="REAL") dv=r2((+o.totalProdutos||0)*dv/100);
+    if(dv>0){ A.discN++; A.discV=r2(A.discV+dv); }
+    var vid=o.vendedor && o.vendedor.id, nm=VEND_ID[vid] || (vid ? "Outra ("+String(vid).slice(-4)+")" : "Sem vendedora");
+    var e=D.s[nm] || (D.s[nm]={nome:nm, n:0, v:0, pecas:0, vale:0, tr:0}); if(tot>=1) e.n++; else e.tr++; e.v=r2(e.v+tot); e.pecas+=pcs;
+  }
+  function impFlush(){   // grava o mês em andamento no servidor
+    var c=IMP.cur; if(!c || !Object.keys(c.cx).length) return;
+    DB.hist[c.mo+"-bling"]={dev:"bling", cx:c.cx}; save("hist-"+c.mo+"-bling"); delete HM[c.mo];
+  }
+  function impStep(){
+    if(IMP_BUSY || IMP.st!=="run" || !ponte() || !isBack(UI.user)) return;
+    if(IMP.day<IMP_END){ impFlush(); IMP.st="done"; IMP.cur=null; impSave(); refresh(); return; }
+    IMP_BUSY=true;
+    var day=IMP.day, ids=[], D=impDayNew(), k=0;
+    var fail=function(){ IMP_BUSY=false; clearTimeout(IMP_T); IMP_T=setTimeout(impStep, 20000); };
+    var endDay=function(){
+      var mo=day.slice(0,7); if(IMP.cur && IMP.cur.mo!==mo){ impFlush(); IMP.cur=null; }
+      if(!IMP.cur) IMP.cur={mo:mo, cx:{}};
+      if(ids.length) IMP.cur.cx["bl-"+day]={d:(function(){ var o={}; o[day]=D; return o; })()};
+      IMP.n+=k; IMP.tot=r2(IMP.tot+D.a.fat); IMP.day=iso(fromIso(day)-12*3600000); impSave();
+      IMP_BUSY=false; if(UI.view==="admin") impText(); clearTimeout(IMP_T); IMP_T=setTimeout(impStep, 350);
+    };
+    var det=function(){
+      if(IMP.st!=="run"){ IMP_BUSY=false; return; }
+      if(k>=ids.length){ endDay(); return; }
+      bcall("get", "pedidos/vendas/"+ids[k]).then(function(r){
+        var o=r.resposta && r.resposta.data; if(r.status!==200 || !o){ if(r.status===404){ k++; det(); } else fail(); return; }
+        impAdd(D, o); k++; setTimeout(det, 380);
+      }, fail);
+    };
+    (function pg(p){
+      bcall("get", "pedidos/vendas?pagina="+p+"&limite=100&idLoja="+CANAL+"&dataInicial="+day+"&dataFinal="+day).then(function(r){
+        if(r.status!==200){ fail(); return; }
+        var L=(r.resposta && r.resposta.data) || [];
+        L.forEach(function(o){ if(String(o.numeroLoja||"")!=="" || (o.situacao && (o.situacao.id===SIT_CANC || o.situacao.valor===2))) return; ids.push(o.id); });
+        if(L.length>=100 && p<20){ setTimeout(function(){ pg(p+1); }, 380); return; }
+        det();
+      }, fail);
+    })(1);
+  }
+  function impText(){
+    var c=$("ad-imp-card"); if(!c) return; c.hidden = !isBack(UI.user) || !ponte();
+    var t=$("ad-imp-txt"), b=$("ad-imp"), d=IMP.day ? fd(fromIso(IMP.day)) : "";
+    if(IMP.st==="done"){ t.textContent="Pronto: "+plural(IMP.n,"venda antiga guardada","vendas antigas guardadas")+" · "+brl(IMP.tot)+"."; b.hidden=true; }
+    else if(IMP.st==="run"){ t.textContent="Importando… já em "+d+" · "+plural(IMP.n,"venda","vendas")+". Deixe a Retaguarda aberta."; b.hidden=false; b.textContent="Pausar"; }
+    else if(IMP.st==="pause"){ t.textContent="Parado em "+d+" · "+plural(IMP.n,"venda","vendas")+"."; b.hidden=false; b.textContent="Continuar"; }
+    else { t.textContent="Traz as vendas antigas do caixa do Bling para os relatórios. Leva algumas horas. Deixe a Retaguarda aberta."; b.hidden=false; b.textContent="Importar do Bling"; }
+  }
+  function impToggle(){
+    if(IMP.st==="run"){ IMP.st="pause"; impFlush(); }
+    else { if(!IMP.day) IMP.day=iso(Date.now()-DAY); IMP.st="run"; }
+    impSave(); impText(); impStep();
+  }
+
   /* ---------- vendas do site hoje (lidas no Bling a cada 30 minutos; número aproximado) ---------- */
   var SITE_LOJA=205958810;
   function siteLoad(){
@@ -1400,7 +1475,7 @@
   /* ---------- retaguarda (Denis) ---------- */
   function renderAdmin(){
     var boss = isBack(UI.user);
-    renderToday(); renderAdminPeriod(); renderBling();
+    renderToday(); renderAdminPeriod(); renderBling(); impText(); impStep();
     var rw=remWay().length, ro=remOpen(); $("ad-rem-n").textContent = [rw ? rw+" a caminho" : "", ro ? plural(ro,"diferença aberta","diferenças abertas") : ""].filter(Boolean).join(" · ");
     var live=false; $("ad-cfg").hidden = !boss; $("wipe-foot").hidden = !boss || live; if(!boss || live) $("wipe-box").hidden=true;
     var all=allCx();
@@ -1810,6 +1885,7 @@
     if(t.id==="rem-bip"){ e.preventDefault(); t.value=""; remCount(v, 1); }
   });
   $("ad-rem").addEventListener("click", function(){ goRem(); });
+  $("ad-imp").addEventListener("click", impToggle);
   $("rem-alert").addEventListener("click", function(){ if(canRec(UI.user)) goRem(); });
   $("open-rem").addEventListener("click", function(){ goRem(); });
 
@@ -1888,7 +1964,7 @@
   }
   setInterval(verCheck, 300000); setTimeout(verCheck, 4000);
   try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
-  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, hm:function(){ return HM; }, cat:function(){ return CAT; }};
+  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, hm:function(){ return HM; }, cat:function(){ return CAT; }};
   route();
   connect();
 })();
