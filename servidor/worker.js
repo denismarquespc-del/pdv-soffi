@@ -7,10 +7,10 @@ const ORIGIN = "https://denismarquespc-del.github.io";
 const KEY_SHA = "95008695775c0e6ff53bc0d14953e3001bb15c4bda70eca52e443fdf9de9948c";
 const API = "https://api.bling.com.br/Api/v3/";
 const OAUTH = "https://www.bling.com.br/Api/v3/oauth/";
-const READ = /^(produtos\?|estoques\/saldos\?|pedidos\/vendas\?|pedidos\/vendas\/\d+$|vendedores\?|formas-pagamentos\?)/;
+const READ = /^(produtos\?|produtos\/\d+$|estoques\/saldos\?|pedidos\/vendas\?|pedidos\/vendas\/\d+$|vendedores\?|formas-pagamentos\?)/;
 const WRITE = /^(post pedidos\/vendas|post pedidos\/vendas\/\d+\/lancar-estoque\/14888864311|post pedidos\/vendas\/\d+\/estornar-estoque|patch pedidos\/vendas\/\d+\/situacoes\/\d+)$/;
 const MOVE = /^\{"produto":\{"id":\d+\},"deposito":\{"id":14888864311\},"operacao":"[ES]","quantidade":[1-5],"observacoes":"PDV[^"\\]{0,200}"\}$/;
-const DOCKEY = /^(meta|vales|site|cx-[A-Za-z0-9_-]{1,60})$/;
+const DOCKEY = /^(meta|vales|site|cx-[A-Za-z0-9_-]{1,60}|rem-[A-Za-z0-9_-]{1,60}|prod-[A-Za-z0-9_-]{1,60}|hist-\d{4}-\d{2}-[A-Za-z0-9]{1,40})$/;
 
 let ready = false;
 async function init(env){
@@ -65,8 +65,9 @@ async function api(env, ctx, m, e, c){
   // ---- dados compartilhados dos caixas ----
   // "su" é a hora do servidor (os relógios dos computadores podem estar diferentes); "du" é a data que o próprio documento traz.
   if(m === "docs"){
-    const [a, dev] = e.split("|"), since = Number(a) || 0, N = 6;
-    const rs = await env.DB.prepare("SELECT k,su,v FROM d2 WHERE su>? AND (dev IS NULL OR dev!=?) ORDER BY su LIMIT " + N).bind(since, dev || "").all();
+    // "cut": caixas mais antigos que isso não vêm inteiros (o aparelho usa os resumos por mês). Resumos (hist-) só saem por "pre".
+    const [a, dev, c2] = e.split("|"), since = Number(a) || 0, cutCx = Number(c2) || 0, N = 6;
+    const rs = await env.DB.prepare("SELECT k,su,v FROM d2 WHERE su>? AND (dev IS NULL OR dev!=?) AND k NOT LIKE 'hist-%' AND (k NOT LIKE 'cx-%' OR su>?) ORDER BY su LIMIT " + N).bind(since, dev || "", cutCx).all();
     const rows = rs.results || [];
     const body = '{"status":200,"resposta":{"now":' + Date.now() + ',"more":' + (rows.length >= N) + ',"docs":[' + rows.map(x => '{"k":' + JSON.stringify(x.k) + ',"u":' + x.su + ',"v":' + x.v + '}').join(",") + ']}}';
     return new Response(body, { headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
@@ -94,6 +95,18 @@ async function api(env, ctx, m, e, c){
     } else if(cur && cur.du > du) return out(200, { velho: true });
     await env.DB.prepare("INSERT INTO d2 (k,su,du,dev,v) VALUES (?,?,?,?,?) ON CONFLICT(k) DO UPDATE SET su=excluded.su, du=excluded.du, dev=excluded.dev, v=excluded.v").bind(e, su, du, dev, v).run();
     return out(200, { su });
+  }
+  if(m === "pre"){   // resumos de um mês: hist-AAAA-MM-
+    if(!/^hist-\d{4}-\d{2}-$/.test(e)) return null;
+    const rs = await env.DB.prepare("SELECT k,su,v FROM d2 WHERE k LIKE ?").bind(e + "%").all();
+    const body = '{"status":200,"resposta":{"docs":[' + (rs.results || []).map(x => '{"k":' + JSON.stringify(x.k) + ',"u":' + x.su + ',"v":' + x.v + '}').join(",") + ']}}';
+    return new Response(body, { headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
+  }
+  if(m === "one"){   // um caixa antigo inteiro, para abrir o relatório dele
+    if(!/^cx-[A-Za-z0-9_-]{1,60}$/.test(e)) return null;
+    const x = await env.DB.prepare("SELECT k,su,v FROM d2 WHERE k=?").bind(e).first();
+    if(!x) return out(404, null);
+    return new Response('{"status":200,"resposta":{"k":' + JSON.stringify(x.k) + ',"u":' + x.su + ',"v":' + x.v + '}}', { headers: { "Content-Type": "application/json; charset=utf-8", ...cors } });
   }
   if(m === "del"){
     if(!/^cx-[A-Za-z0-9_-]{1,60}$/.test(e)) return out(400, { error: { description: "recusado" } });
