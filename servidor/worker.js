@@ -18,7 +18,9 @@ async function init(env){
   await env.DB.batch([
     env.DB.prepare("CREATE TABLE IF NOT EXISTS d2 (k TEXT PRIMARY KEY, su INTEGER NOT NULL, du INTEGER NOT NULL, dev TEXT, v TEXT NOT NULL)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT, m TEXT, e TEXT, s INTEGER, r TEXT, c TEXT)")
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT, m TEXT, e TEXT, s INTEGER, r TEXT, c TEXT)"),
+    // índice pela hora do servidor: cada consulta lê só o que mudou, mesmo com anos de histórico (limite do plano gratuito)
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS d2_su ON d2 (su)")
   ]);
   ready = true;
 }
@@ -92,7 +94,7 @@ async function api(env, ctx, m, e, c){
         list = Object.values(map);
       }
       v = JSON.stringify({ list, w: Math.max(wi, wo), u: du }); dev = null;
-    } else if(cur && cur.du > du) return out(200, { velho: true });
+    } else if(cur && cur.du > du) return out(200, { velho: true, du: cur.du });
     await env.DB.prepare("INSERT INTO d2 (k,su,du,dev,v) VALUES (?,?,?,?,?) ON CONFLICT(k) DO UPDATE SET su=excluded.su, du=excluded.du, dev=excluded.dev, v=excluded.v").bind(e, su, du, dev, v).run();
     return out(200, { su });
   }
