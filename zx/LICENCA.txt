@@ -1,0 +1,7 @@
+Leitor de código de barras usado pela câmera nas Remessas do PDV Sôffi.
+
+reader.js e zxing_reader.wasm: zxing-wasm 3.1.8 (https://github.com/Sec-ant/zxing-wasm)
+MIT License - Copyright (c) 2023 Ze-Zheng Wu
+
+Contém o ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp), Apache License 2.0.
+Os dois arquivos são usados sem alteração.
