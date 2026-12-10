@@ -397,3 +397,26 @@
   <p class="sub center" id="sync">Dados salvos só neste aparelho.</p>
   <p class="sub center" id="bl-foot"></p>
 </div>
+<div class="scan" id="scan" hidden>
+  <video id="scan-v" playsinline muted autoplay></video>
+  <div class="scan-top">
+    <div><span class="scan-lbl" id="scan-l">Contei</span><div class="scan-n" id="scan-n">0 de 0</div></div>
+    <button type="button" class="scan-btn" id="scan-x">Voltar</button>
+  </div>
+  <div class="scan-mid">
+    <div class="scan-box" id="scan-box"></div>
+    <div class="scan-err" id="scan-err" hidden><p id="scan-et"></p><button type="button" class="scan-btn on" id="scan-retry">Tentar de novo</button></div>
+  </div>
+  <div class="scan-bot">
+    <p class="scan-msg" id="scan-msg" role="status"></p>
+    <div class="scan-last none" id="scan-last">
+      <div class="scan-name" id="scan-name"></div>
+      <div class="scan-q"><button type="button" id="scan-m" aria-label="Tirar uma">−</button><b id="scan-c"></b><button type="button" id="scan-p" aria-label="Pôr mais uma">+</button></div>
+    </div>
+    <div class="scan-ask" id="scan-ask" hidden>
+      <p id="scan-at"></p>
+      <div class="scan-row"><button type="button" class="scan-btn on" id="scan-ay">Contar</button><button type="button" class="scan-btn" id="scan-an">Não contar</button></div>
+    </div>
+    <div class="scan-row" id="scan-tools"><button type="button" class="scan-btn" id="scan-torch" hidden>Lanterna</button><button type="button" class="scan-btn" id="scan-cam" hidden>Trocar câmera</button></div>
+  </div>
+</div>

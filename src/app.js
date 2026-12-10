@@ -1958,6 +1958,7 @@
       h+='<div class="card"><div class="between"><h2>Nova remessa</h2><span class="pill ink">'+remDir({to:R.to})+'</span></div>'+
         (side ? '' : '<div class="btns"><button type="button" class="sm '+(R.to==="loja" ? "go" : "line")+'" data-rm="to-loja">E-commerce → Loja</button><button type="button" class="sm '+(R.to==="site" ? "go" : "line")+'" data-rm="to-site">Loja → E-commerce</button></div>')+
         '<div class="group"><input class="search" id="rem-q" type="text" autocomplete="off" placeholder="Bipe ou busque a peça" aria-label="Bipe ou busque a peça"><div class="results" id="rem-res"></div></div>'+
+        scanBtn()+
         '<div id="rem-draft">'+remDraftHTML()+'</div><p class="err" id="rem-err" role="alert" hidden></p>'+
         '<button type="button" class="btn pri" data-rm="send">Enviar</button></div>';
     }
@@ -1966,7 +1967,7 @@
       h+='<div class="card"><div class="between"><h2>'+remNo(r)+'</h2><span class="pill ink">'+remDir(r)+'</span></div>'+
         '<div class="box"><div class="between"><span class="lbl">Tem que chegar</span><span class="big" style="font-size:34px">'+plural(remPcs(r),"peça","peças")+'</span></div></div>'+
         (lock ? '<div class="box warn"><p class="t">'+esc(r.cby||"Outra pessoa")+' está conferindo esta remessa em outro aparelho.</p><div class="btns"><button type="button" class="sm go" data-rm="take">Conferir aqui</button></div></div>'
-              : '<input class="search" id="rem-bip" type="text" autocomplete="off" placeholder="Bipe a peça" aria-label="Bipe a peça que chegou">')+
+              : '<input class="search" id="rem-bip" type="text" autocomplete="off" placeholder="Bipe a peça" aria-label="Bipe a peça que chegou">'+scanBtn())+
         '<p class="err" id="rem-err" role="alert" hidden></p><div id="rem-conf">'+remConfHTML(r, lock)+'</div>'+
         (lock ? '' : R.ask ? '<div class="box warn"><p class="t">Contei '+remGot(r)+' de '+remPcs(r)+'. Fechar assim mesmo?</p><div class="btns"><button type="button" class="sm go" data-rm="done2">Fechar</button><button type="button" class="sm" data-rm="noask">Voltar</button></div></div>' : '<button type="button" class="btn pri" data-rm="done">Terminei de conferir</button>')+'</div>';
     }
@@ -1985,6 +1986,7 @@
         '<pre id="rem-rep" hidden style="white-space:pre-wrap;font:inherit;font-size:14px;margin:0;user-select:all">'+esc(remReport(r))+'</pre></div>';
     }
     $("v-rem").innerHTML=h;
+    if(scanCan() && (R.mode==="conf" || R.mode==="nova" || R.mode==="home")) scanWarm();
     var fine=false; try{ fine=window.matchMedia("(pointer:fine)").matches; }catch(e){}
     if(fine){ var f=$("rem-q") || $("rem-bip"); if(f) f.focus(); }
   }
@@ -2010,6 +2012,7 @@
     if(cadClick(e, u, R)) return;
     if((b=e.target.closest("[data-rm]"))){
       var k=b.dataset.rm;
+      if(k==="scan"){ scanOpen(); return; }
       if(k==="exit"){ route(); return; }
       if(k==="home"){ goRem(); return; }
       if(k==="nova"){ if(canSend(u)) goRem("nova"); return; }
@@ -2066,9 +2069,309 @@
   $("rem-alert").addEventListener("click", function(){ if(canRec(UI.user)) goRem(); });
   $("open-rem").addEventListener("click", function(){ goRem(); });
 
+  // ---------- Leitor pela câmera do celular (Remessas) ----------
+  // Só carrega quando a pessoa entra em Remessas num celular. Os botões + e − e o bip do leitor continuam iguais.
+  var SC = {on:false, gen:0, st:null, tk:null, eng:null, lib:null, busy:false, arm:false, pause:false, ask:null, seen:{}, last:null, vt:0, prev:0,
+            cost:0, frames:0, hits:0, fails:0, re:0, maxW:1100, geo:null, cv:null, cx:null, cams:[], ci:-1, dev:null, torch:false, ac:null, wl:null, err:false, lastFrame:0, lastHit:0, ov:""};
+  var SC_OPTS = {formats:["Code128","Code39","Code93","Codabar","ITF","EAN13","EAN8","UPCA","UPCE"], tryHarder:true, tryRotate:true, tryInvert:false, tryDownscale:true, maxNumberOfSymbols:4, textMode:"Plain"};
+  var SC_TIP = "Aponte para o código de barras";
+  function scanCan(){
+    if(SC.can!==undefined) return SC.can;
+    var ok=false;
+    try{ ok=!!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.WebAssembly && window.self===window.top && window.matchMedia("(pointer:coarse)").matches); }catch(e){}
+    return (SC.can=ok);
+  }
+  function scanBtn(){ return scanCan() ? '<button type="button" class="btn sec" data-rm="scan">Ler com a câmera</button>' : ''; }
+  // o leitor (2 arquivos na pasta zx) só é baixado uma vez; depois fica guardado no aparelho
+  function scanLib(){
+    if(SC.lib) return SC.lib;
+    var p=new Promise(function(ok, no){
+      if(window.ZXingWASM){ ok(); return; }
+      var s=document.createElement("script"), t=setTimeout(function(){ no(new Error("lib")); }, 25000);
+      s.src="zx/reader.js"; s.async=true;
+      s.onload=function(){ clearTimeout(t); if(window.ZXingWASM) ok(); else no(new Error("lib")); };
+      s.onerror=function(){ clearTimeout(t); try{ s.remove(); }catch(e){} no(new Error("lib")); };
+      document.head.appendChild(s);
+    }).then(function(){
+      return window.ZXingWASM.prepareZXingModule({overrides:{locateFile:function(f, pre){ return /\.wasm$/.test(f) ? "zx/zxing_reader.wasm" : pre+f; }}, fireImmediately:true});
+    }).then(function(){ SC.eng=window.ZXingWASM; });
+    SC.lib=p; p.catch(function(){ if(SC.lib===p) SC.lib=null; });
+    return p;
+  }
+  function scanWarm(){ if(SC.lib || SC.warm) return; SC.warm=setTimeout(function(){ SC.warm=0; scanLib().catch(function(){}); }, 400); }
+  function scanOk(){
+    var R=UI.rm, u=UI.user; if(!u || UI.view!=="rem" || !R) return false;
+    if(R.mode==="conf"){ var r=remBy(R.id); return !!(r && r.st==="caminho" && canRec(u, r) && !remLock(r)); }
+    return R.mode==="nova" && canSend(u);
+  }
+  function scanMsg(m, cls, ms){
+    var e=$("scan-msg"); clearTimeout(SC.msgT);
+    e.textContent=m||SC_TIP; e.className="scan-msg"+(m && cls ? " "+cls : "");
+    if(m && ms) SC.msgT=setTimeout(function(){ if(SC.on) scanUI(); }, ms);
+  }
+  function scanFlash(c){ var b=$("scan-box"); clearTimeout(SC.flT); b.className="scan-box "+c; SC.flT=setTimeout(function(){ b.className="scan-box"; }, 380); }
+  function scanSound(){ try{ var A=window.AudioContext||window.webkitAudioContext; if(!A) return; if(!SC.ac) SC.ac=new A(); if(SC.ac.state!=="running") SC.ac.resume(); }catch(e){} }
+  function scanBeep(ok){
+    try{ if(navigator.vibrate) navigator.vibrate(ok ? 70 : [70,70,70]); }catch(e){}
+    try{
+      var a=SC.ac; if(!a || a.state!=="running") return;
+      var o=a.createOscillator(), g=a.createGain(), t=a.currentTime, d=ok ? 0.09 : 0.26;
+      o.type="square"; o.frequency.value=ok ? 1568 : 311;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t+0.01); g.gain.exponentialRampToValueAtTime(0.0001, t+d);
+      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t+d+0.02);
+    }catch(e){}
+  }
+  // o que aparece em cima (total) e embaixo (última peça lida)
+  function scanUI(){
+    if(!SC.on) return;
+    var R=UI.rm, conf=R.mode==="conf", r=conf ? remBy(R.id) : null, it=null, all=false;
+    if(conf && r){
+      $("scan-l").textContent="Contei"; $("scan-n").textContent=remGot(r)+" de "+remPcs(r);
+      it=r.items.filter(function(x){ return x.sku===SC.last; })[0];
+      all=remGot(r)===remPcs(r) && r.items.every(function(x){ return x.rec===x.qty; });
+    } else {
+      $("scan-l").textContent="Nesta remessa"; $("scan-n").textContent=plural(remDraftN(),"peça","peças");
+      it=R.draft.filter(function(x){ return x.sku===SC.last; })[0];
+    }
+    $("scan-x").className="scan-btn"+(all ? " go" : "");
+    $("scan-last").hidden=SC.pause || SC.err; $("scan-last").classList.toggle("none", !it);   // o lugar fica reservado: o quadro não pula
+    if(it){ $("scan-name").textContent=it.label; $("scan-c").textContent = conf ? (it.extra ? String(it.rec) : it.rec+" de "+it.qty) : "× "+it.qty; }
+    $("scan-ask").hidden=!SC.pause; $("scan-tools").hidden=SC.pause || SC.err;
+    $("scan-err").hidden=!SC.err; $("scan-box").classList.toggle("off", SC.err);
+    $("scan-msg").hidden=SC.pause || SC.err;
+    if(!SC.pause && !SC.err){ clearTimeout(SC.msgT); if(all) scanMsg("Contei tudo. Pode voltar.", "ok"); else scanMsg(SC.wait || ""); }
+  }
+  function scanStopCam(){
+    var v=$("scan-v");
+    try{ if(SC.tk) SC.tk.onended=null; }catch(e){}
+    try{ if(SC.st) SC.st.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+    SC.st=null; SC.tk=null; SC.torch=false; SC.cg=(SC.cg||0)+1; $("scan-torch").classList.remove("on");
+    try{ v.pause(); v.srcObject=null; }catch(e){}
+  }
+  function scanWant(dev){ var v={width:{ideal:1920}, height:{ideal:1080}}; if(dev) v.deviceId={exact:dev}; else v.facingMode={ideal:"environment"}; return {audio:false, video:v}; }
+  function scanCam(){
+    var v=$("scan-v"), md=navigator.mediaDevices, my;
+    scanStopCam(); my=SC.cg; SC.err=false; SC.wait="Ligando a câmera…"; SC.geo=null; scanUI();
+    var libP=scanLib(); libP.catch(function(){});
+    md.getUserMedia(scanWant(SC.dev)).catch(function(e){
+      if(!SC.dev) throw e;
+      SC.dev=null; try{ localStorage.removeItem("soffi-cam"); }catch(x){}   // a câmera guardada sumiu: volta para a de trás padrão
+      return md.getUserMedia(scanWant(null));
+    }).then(function(st){
+      if(my!==SC.cg || !SC.on || document.hidden){ try{ st.getTracks().forEach(function(t){ t.stop(); }); }catch(e){} return; }   // pedido antigo: desliga na hora
+      SC.st=st; SC.tk=st.getVideoTracks()[0];
+      if(SC.tk) SC.tk.onended=function(){ if(SC.on && my===SC.cg && !document.hidden) scanRestart(); };
+      v.muted=true; v.setAttribute("playsinline",""); v.srcObject=st;
+      try{ var pl=v.play(); if(pl && pl.catch) pl.catch(function(){}); }catch(e){}
+      scanTune(); scanCams(); scanWake();
+      SC.wait="Ligando o leitor…"; scanUI();
+      var slow=new Promise(function(ok, no){ setTimeout(function(){ no(new Error("lib")); }, 30000); });
+      return Promise.race([libP, slow]).then(function(){
+        if(my!==SC.cg || !SC.on) return;
+        SC.wait=""; SC.lastFrame=Date.now(); SC.lastHit=Date.now(); SC.prev=Date.now(); scanUI(); scanNext(0);
+      }, function(){ if(my===SC.cg && SC.on) scanFail("lib"); });
+    }, function(e){ if(my===SC.cg && SC.on) scanFail(e); });
+  }
+  function scanRestart(){ if(++SC.re>3){ scanFail(null); return; } scanCam(); }
+  // foco contínuo, um pouco de zoom (para não precisar chegar perto demais) e lanterna, quando o aparelho deixa
+  function scanTune(){
+    var t=SC.tk, caps={}, adv={};
+    try{ caps=(t && t.getCapabilities) ? (t.getCapabilities()||{}) : {}; }catch(e){ caps={}; }
+    try{ if(caps.focusMode && caps.focusMode.indexOf("continuous")>=0) adv.focusMode="continuous"; }catch(e){}
+    try{ if(caps.zoom && caps.zoom.max>=1.5) adv.zoom=Math.max(caps.zoom.min||1, Math.min(2, caps.zoom.max)); }catch(e){}
+    try{ if(Object.keys(adv).length){ var p=t.applyConstraints({advanced:[adv]}); if(p && p.catch) p.catch(function(){}); } }catch(e){}
+    $("scan-torch").hidden=!caps.torch;
+  }
+  function scanCams(){
+    var md=navigator.mediaDevices; if(!md.enumerateDevices) return;
+    md.enumerateDevices().then(function(L){
+      var cur=""; try{ cur=SC.tk.getSettings().deviceId||""; }catch(e){}
+      var all=L.filter(function(d){ return d.kind==="videoinput" && d.deviceId; });
+      var back=all.filter(function(d){ return !/front|frontal|user|selfie|facetime|anterior/i.test(d.label||""); });
+      if(!back.some(function(d){ return d.deviceId===cur; })) back=all;
+      SC.cams=back.map(function(d){ return d.deviceId; }); SC.ci=SC.cams.indexOf(cur);
+      $("scan-cam").hidden=SC.cams.length<2;
+    }, function(){});
+  }
+  function scanWake(){ try{ if(navigator.wakeLock && !SC.wl) navigator.wakeLock.request("screen").then(function(w){ if(SC.on) SC.wl=w; else w.release(); }, function(){}); }catch(e){} }
+  function scanFail(e){
+    var n=e && e.name, m;
+    if(e==="lib") m="Não consegui ligar o leitor. Veja a internet e tente de novo.";
+    else if(n==="NotAllowedError" || n==="SecurityError") m="A câmera está bloqueada. Libere a câmera para este aplicativo nos ajustes do celular.";
+    else if(n==="NotFoundError" || n==="OverconstrainedError") m="Não achei câmera neste aparelho.";
+    else if(n==="NotReadableError" || n==="AbortError") m="A câmera está ocupada em outro aplicativo. Feche o outro e tente de novo.";
+    else m="Não consegui ligar a câmera. Tente de novo.";
+    if(e==="lib" && !SC.eng) SC.lib=null;   // da próxima vez tenta baixar o leitor de novo
+    scanStopCam(); SC.err=true; SC.pause=false; SC.ask=null; SC.wait="";
+    $("scan-et").textContent=m+" Você pode conferir pelos botões + e −."; scanUI();
+  }
+  function scanOpen(){
+    if(SC.on || !scanCan() || !scanOk()) return;
+    SC.on=true; SC.gen++; SC.seen={}; SC.last=null; SC.ask=null; SC.pause=false; SC.busy=false; SC.arm=false; SC.err=false; SC.fails=0; SC.re=0; SC.frames=0; SC.hits=0; SC.vt=0; SC.cost=0; SC.miss=0; SC.ang=0; SC.wait="";
+    try{ SC.dev=localStorage.getItem("soffi-cam")||null; }catch(e){ SC.dev=null; }
+    SC.ov=document.documentElement.style.overflow; document.documentElement.style.overflow="hidden";
+    try{ if(document.activeElement && document.activeElement.blur) document.activeElement.blur(); }catch(e){}   // some o teclado
+    $("scan").hidden=false; $("scan-cam").hidden=true; $("scan-torch").hidden=true; $("scan-box").className="scan-box";
+    scanSound(); scanUI(); scanCam();
+    clearInterval(SC.tick); SC.tick=setInterval(scanWatch, 1000);
+  }
+  function scanClose(quiet){
+    if(!SC.on) return;
+    SC.on=false; SC.gen++; clearInterval(SC.tick); clearTimeout(SC.tm); clearTimeout(SC.msgT); clearTimeout(SC.flT);
+    SC.arm=false; SC.busy=false; SC.pause=false; SC.ask=null; SC.err=false;
+    scanStopCam(); $("scan").hidden=true; document.documentElement.style.overflow=SC.ov||"";
+    try{ if(SC.wl){ SC.wl.release(); SC.wl=null; } }catch(e){ SC.wl=null; }
+    try{ if(SC.ac && SC.ac.state==="running") SC.ac.suspend(); }catch(e){}
+    if(!quiet && UI.view==="rem") renderRem();
+  }
+  // pedaço da imagem que está dentro do quadro (só ele é lido: fica rápido e não pega etiqueta de fora)
+  function scanGeo(v){
+    var vr=v.getBoundingClientRect(), br=$("scan-box").getBoundingClientRect(), vw=v.videoWidth, vh=v.videoHeight;
+    if(!vr.width || !vr.height || !vw || !vh || !br.width) return null;
+    var k=Math.max(vr.width/vw, vr.height/vh), ox=(vr.width-vw*k)/2, oy=(vr.height-vh*k)/2;
+    var w=br.width/k, h=br.height/k, x=(br.left-vr.left-ox)/k-w*0.06, y=(br.top-vr.top-oy)/k-h*0.1; w*=1.12; h*=1.2;
+    if(x<0){ w+=x; x=0; } if(y<0){ h+=y; y=0; }
+    w=Math.min(w, vw-x); h=Math.min(h, vh-y);
+    if(w<60 || h<40) return null;
+    return {x:Math.round(x), y:Math.round(y), w:Math.round(w), h:Math.round(h), vw:vw, vh:vh};
+  }
+  function scanGrab(v, ang){
+    var g=SC.geo; if(!g || g.vw!==v.videoWidth || g.vh!==v.videoHeight){ g=SC.geo=scanGeo(v); if(!g) return null; }
+    var s=Math.min(1, SC.maxW/g.w), dw=Math.max(1, Math.round(g.w*s)), dh=Math.max(1, Math.round(g.h*s));
+    if(!SC.cv){ SC.cv=document.createElement("canvas"); SC.cx=null; }
+    if(SC.cv.width!==dw || SC.cv.height!==dh){ SC.cv.width=dw; SC.cv.height=dh; SC.cx=null; }
+    if(!SC.cx) SC.cx=SC.cv.getContext("2d", {willReadFrequently:true, alpha:false});
+    if(!SC.cx) return null;
+    var cx=SC.cx;
+    if(ang){   // etiqueta torta: endireita a imagem antes de ler
+      var a=ang*Math.PI/180, co=Math.cos(a), si=Math.sin(a);
+      cx.setTransform(1,0,0,1,0,0); cx.fillStyle="#808080"; cx.fillRect(0,0,dw,dh);
+      cx.setTransform(co,si,-si,co,dw/2,dh/2); cx.drawImage(v, g.x, g.y, g.w, g.h, -dw/2, -dh/2, dw, dh); cx.setTransform(1,0,0,1,0,0);
+    } else cx.drawImage(v, g.x, g.y, g.w, g.h, 0, 0, dw, dh);
+    return cx.getImageData(0, 0, dw, dh);
+  }
+  function scanNext(ms){ if(!SC.on || SC.arm) return; SC.arm=true; clearTimeout(SC.tm); SC.tm=setTimeout(scanLoop, ms||0); }
+  function scanLoop(){
+    SC.arm=false; if(!SC.on) return;
+    var v=$("scan-v"), img=null, gen=SC.gen, t0, ang=SC.miss>=4 ? [0,30,0,-30][SC.miss%4] : (SC.ang||0);
+    if(SC.pause || SC.err || SC.busy || !SC.eng || !SC.st || document.hidden || v.readyState<2){ if(!SC.pause && !SC.err) scanNext(80); return; }
+    try{ img=scanGrab(v, ang); }catch(e){ img=null; }
+    if(!img){ scanNext(80); return; }
+    t0=performance.now(); SC.busy=true; SC.busyAt=Date.now();
+    SC.eng.readBarcodes(img, SC_OPTS).then(function(res){
+      if(gen!==SC.gen || !SC.on) return;
+      SC.busy=false;
+      var c=performance.now()-t0, now=Date.now();
+      SC.cost=SC.cost ? SC.cost*0.8+c*0.2 : c; SC.frames++; SC.fails=0; SC.re=0; SC.lastFrame=now;
+      SC.vt+=Math.min(Math.max(now-SC.prev, 0), 200); SC.prev=now;   // relógio que só anda enquanto a câmera está lendo
+      if(SC.cost>45 && SC.maxW>820) SC.maxW=820; else if(SC.cost>70 && SC.maxW>640) SC.maxW=640;
+      var hit=0; try{ hit=scanSee(res||[]); }catch(e){ try{ console.error(e); }catch(x){} }
+      if(hit){ SC.miss=0; SC.ang=ang; } else if(++SC.miss>=4) SC.ang=0;   // nada lido: alterna reto / inclinado para pegar etiqueta torta
+      scanNext(Math.max(8, 33-c, SC.cost*0.35));
+    }, function(){
+      if(gen!==SC.gen || !SC.on) return;
+      SC.busy=false; if(++SC.fails>25){ scanFail("lib"); return; }
+      scanNext(150);
+    });
+  }
+  // a mesma etiqueta só conta de novo depois de sair da frente da câmera
+  function scanSee(res){
+    var gap=UI.rm.mode==="nova" ? 1500 : 1000, i, c, s, hit=0;
+    for(i=0;i<res.length;i++){
+      if(!res[i] || res[i].isValid===false) continue;
+      c=String(res[i].text||"").replace(/\s+/g,""); if(res[i].format==="Codabar") c=c.replace(/^[A-Da-d]|[A-Da-d]$/g,"");
+      if(!/^\d{6,14}$/.test(c)) continue;
+      hit++;
+      s=SC.seen[c];
+      if(!s || SC.vt-s.last>gap) s=SC.seen[c]={last:SC.vt, n:0, done:false};
+      s.last=SC.vt; s.n++;
+      if(!s.done && !SC.pause && SC.on) scanTry(c, s);
+    }
+    return hit;
+  }
+  function scanTry(c, s){
+    var R=UI.rm, p=bySku(c);
+    if(!scanOk()){ scanClose(); return; }
+    if(R.mode==="conf"){
+      var r=remBy(R.id), it=r.items.filter(function(x){ return x.sku===c; })[0];
+      if(it && !it.extra && it.rec<it.qty){ s.done=true; scanCount(c, 1, true); return; }
+      if(it || p){ if(s.n>=2){ s.done=true; scanAsk(c, it, p); } return; }
+    } else if(p){ s.done=true; scanCount(c, 1, true); return; }
+    if(s.n>=3){ s.done=true; SC.lastHit=Date.now(); scanFlash("bad"); scanBeep(false); scanMsg("Não achei essa peça · "+c, "bad", 2600); }
+  }
+  function scanCount(c, n, cam){
+    var R=UI.rm, it;
+    if(!scanOk()){ scanClose(); return; }
+    if(R.mode==="conf"){ remCount(c, n); if(!scanOk()){ scanClose(); return; } }
+    else {
+      it=R.draft.filter(function(x){ return x.sku===c; })[0];
+      if(n>0){ var p=bySku(c); if(!p) return; remAdd(p); }
+      else if(it){ it.qty--; if(it.qty<=0) R.draft=R.draft.filter(function(x){ return x!==it; }); }
+      remErr(""); var d=$("rem-draft"); if(d) d.innerHTML=remDraftHTML();
+    }
+    SC.last=c; SC.lastHit=Date.now();
+    if(cam){ SC.hits++; scanFlash("ok"); scanBeep(true); }
+    scanUI();
+  }
+  function scanAsk(c, it, p){
+    var nm=esc(it ? it.label : p.label), t;
+    if(it && !it.extra) t="Já contei "+it.rec+" de "+it.qty+". Chegou mais uma?";
+    else if(it) t="Essa peça não estava na remessa. Contar mais uma?";
+    else t="Essa peça não está na remessa. Contar assim mesmo?";
+    SC.pause=true; SC.ask=c; SC.lastHit=Date.now();
+    $("scan-at").innerHTML="<b>"+nm+"</b><br>"+t; $("scan-ay").textContent = it ? "Contar mais uma" : "Contar";
+    scanFlash("warn"); scanBeep(false); scanUI();
+  }
+  function scanAnswer(yes){
+    var c=SC.ask; if(!SC.on || !SC.pause) return;
+    SC.pause=false; SC.ask=null; SC.prev=Date.now();
+    if(yes && c) scanCount(c, 1, false); else scanUI();
+    if(SC.on) scanNext(0);
+  }
+  // de segundo em segundo: fecha se a remessa mudou, religa a câmera se travou, dá a dica se não está lendo
+  function scanWatch(){
+    if(!SC.on) return;
+    if(!scanOk()){ scanClose(); return; }
+    if(document.hidden || SC.err) return;
+    SC.geo=null;
+    var now=Date.now(), k;
+    if(SC.busy && now-(SC.busyAt||now)>6000) SC.busy=false;
+    if(SC.st && SC.eng && !SC.pause){
+      if(now-SC.lastFrame>4500){ SC.lastFrame=now; scanRestart(); return; }
+      if(!SC.arm && !SC.busy) scanNext(0);
+      if(now-SC.lastHit>9000 && $("scan-msg").textContent===SC_TIP) scanMsg("Deixe o código dentro do quadro. Se ficar embaçado, afaste um pouco o celular."+(SC.cams.length>1 ? " Se não ler, toque em Trocar câmera." : ""));
+    }
+    for(k in SC.seen) if(SC.vt-SC.seen[k].last>60000) delete SC.seen[k];
+  }
+  $("scan").addEventListener("click", function(){ if(SC.on) scanSound(); });
+  $("scan-x").addEventListener("click", function(){ scanClose(); });
+  $("scan-retry").addEventListener("click", function(){ if(!SC.on) return; SC.re=0; SC.fails=0; scanSound(); scanCam(); });
+  $("scan-ay").addEventListener("click", function(){ scanAnswer(true); });
+  $("scan-an").addEventListener("click", function(){ scanAnswer(false); });
+  $("scan-p").addEventListener("click", function(){ if(SC.on && SC.last && !SC.pause) scanCount(SC.last, 1, false); });
+  $("scan-m").addEventListener("click", function(){ if(SC.on && SC.last && !SC.pause) scanCount(SC.last, -1, false); });
+  $("scan-torch").addEventListener("click", function(){
+    var t=SC.tk, on=!SC.torch; if(!t) return;
+    try{ t.applyConstraints({advanced:[{torch:on}]}).then(function(){ SC.torch=on; $("scan-torch").classList.toggle("on", on); }, function(){}); }catch(e){}
+  });
+  $("scan-cam").addEventListener("click", function(){
+    if(!SC.on || SC.cams.length<2) return;
+    SC.ci=(SC.ci+1)%SC.cams.length; SC.dev=SC.cams[SC.ci]; SC.re=0;
+    try{ localStorage.setItem("soffi-cam", SC.dev); }catch(e){}
+    scanCam(); SC.wait="Câmera "+(SC.ci+1)+" de "+SC.cams.length; scanUI();
+  });
+  document.addEventListener("visibilitychange", function(){
+    if(!SC.on) return;
+    if(document.hidden){ scanStopCam(); try{ if(SC.wl){ SC.wl.release(); } }catch(e){} SC.wl=null; }
+    else if(!SC.err){ SC.re=0; scanSound(); scanCam(); }
+  });
+  window.addEventListener("pagehide", function(){ if(SC.on) scanStopCam(); });
+  window.addEventListener("resize", function(){ SC.geo=null; });
+
   var VIEWS = ["login","open","sell","done","day","cash","rank","pecas","hist","report","rem","admin"];
   function go(v, keep){
     var u=UI.user, k=curCx(), isCx = !!u && !isBack(u);
+    if(SC.on && v!=="rem") scanClose(true);
     UI.view=v; UI.stale=false;
     VIEWS.forEach(function(x){ $("v-"+x).hidden = x!==v; });
     $("tabs").hidden = !(isCx && k && ["sell","done","day","cash","rank","pecas","hist","report","rem"].indexOf(v)>=0);
@@ -2143,7 +2446,7 @@
   }
   setInterval(verCheck, 300000); setTimeout(verCheck, 4000);
   try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
-  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, lsfail:function(){ return LSFAIL; }, hw:function(){ return HW; }, dev:function(){ return DEV; }, histAdopt:histAdopt, hm:function(){ return HM; }, cat:function(){ return CAT; }};
+  window.__pdv = {sc:function(){ return SC; }, scanSee:function(r){ scanSee(r); }, scanTune:function(){ scanTune(); }, db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, lsfail:function(){ return LSFAIL; }, hw:function(){ return HW; }, dev:function(){ return DEV; }, histAdopt:histAdopt, hm:function(){ return HM; }, cat:function(){ return CAT; }};
   route();
   connect();
 })();
