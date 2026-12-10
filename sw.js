@@ -1,5 +1,5 @@
 // Aplicativo instalável: busca a versão nova quando tem internet e abre a guardada quando não tem.
-var CACHE = "pdv-soffi-v9";
+var CACHE = "pdv-soffi-v10";
 var FILES = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", function(e){ e.waitUntil(caches.open(CACHE).then(function(c){ return c.addAll(FILES); })); self.skipWaiting(); });
 self.addEventListener("activate", function(e){
@@ -8,7 +8,7 @@ self.addEventListener("activate", function(e){
 self.addEventListener("fetch", function(e){
   var r=e.request; if(r.method!=="GET" || new URL(r.url).origin!==location.origin) return;
   e.respondWith(fetch(r).then(function(res){
-    if(res && res.ok){ var copy=res.clone(); caches.open(CACHE).then(function(c){ c.put(r, copy); }); }
+    if(res && res.ok && !new URL(r.url).search){ var copy=res.clone(); caches.open(CACHE).then(function(c){ c.put(r, copy); }); }
     return res;
   }).catch(function(){ return caches.match(r).then(function(m){ return m || caches.match("index.html"); }); }));
 });

@@ -613,8 +613,10 @@ a.btn{display:block;text-align:center;text-decoration:none}
       <div class="group"><span class="lbl">Vendedoras</span><div class="tags" id="ad-sellers"></div></div>
     </div>
     <div class="box bad" id="wipe-box" hidden>
-      <p class="t">Apagar todas as vendas, caixas e vales de teste deste computador e começar para valer? Não dá para desfazer.</p>
+      <p class="t">Apagar tudo o que é teste (vendas, caixas, vales, remessas e cadastros) em todos os aparelhos e começar para valer? O histórico antigo do Bling fica. Não dá para desfazer.</p>
       <input class="field" id="wipe-pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Senha da retaguarda" aria-label="Senha da retaguarda">
+      <p class="sub" id="wipe-bl" hidden></p>
+      <input class="field" id="wipe-word" type="text" autocomplete="off" placeholder="Escreva APAGAR" aria-label="Escreva APAGAR para confirmar">
       <p class="err" id="wipe-err" hidden></p>
       <div class="btns"><button class="sm danger" id="wipe-ok" type="button">Apagar e começar</button><button class="sm" id="wipe-no" type="button">Voltar</button></div>
     </div>
@@ -644,7 +646,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var PONTE_ENC = {"s":"o7OJtQq6Xh7P+jHNXzrO/g==","iv":"VfEHM4sZ7WEaezKf","ct":"9gYB+XIo0+LPthHTZwJjuA2GpCeGHXkJB9vgO6gN671hr2ZMiHlCCCDE3YKor1a8wd5bIwLYCcndQvkMjcUWwPCaQRpta9Wmjc+HYzKOw+wEqAQH8Pdln7AA9xoV74ydSG+0BWwAMtFkHCYtwV67LA+hFHwM2pyODlBxgzjLbAbq","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "08/12 12:48";   // preenchido na montagem
+  var VERSION = "09/12 08:12";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -687,7 +689,20 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var DB = {cfg:null, meta:{wipedAt:0}, vales:{list:[]}, site:null, cx:{}, rem:{}, prod:{}, hist:{}};
   var remote = null;
   function lsGet(k){ try{ var v=localStorage.getItem(LSP+k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
-  function lsSet(k,o){ try{ localStorage.setItem(LSP+k, JSON.stringify(o)); }catch(e){ LSFAIL=true; } }
+  function lsSet(k,o){
+    var s=JSON.stringify(o);
+    try{ localStorage.setItem(LSP+k, s); }
+    catch(e){ try{ if(lsFree()){ localStorage.setItem(LSP+k, s); return; } }catch(e2){} LSFAIL=true; }
+  }
+  // Memória do computador cheia: tira os caixas fechados mais antigos que a nuvem já confirmou (continuam guardados no servidor).
+  function lsFree(){
+    if(typeof HW!=="object" || !HW || !DEV) return false;
+    var L=allCx().filter(function(c){ return c.dev===DEV && c.status==="fechado" && c.closed && c.sv===c.u && localStorage.getItem(LSP+"cx-"+c.id)!==null; }).sort(function(x,y){ return x.closed.at-y.closed.at; });
+    if(L.length<3) return false;
+    L.slice(0, Math.ceil(L.length/2)).forEach(function(c){ c.sales.forEach(function(s){ if(s.n>(HW.sale||0)) HW.sale=s.n; }); if(c.n>(HW.cx||0)) HW.cx=c.n; localStorage.removeItem(LSP+"cx-"+c.id); });
+    try{ localStorage.setItem(LSP+"hw", JSON.stringify(HW)); }catch(e){}
+    return true;
+  }
   function lsSize(){ var n=0; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); n+=k.length+(localStorage.getItem(k)||"").length; } }catch(e){} return n; }
   function lsDel(k){ try{ localStorage.removeItem(LSP+k); }catch(e){} }
   function lsKeys(){ var out=[]; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && k.indexOf(LSP)===0) out.push(k.slice(LSP.length)); } }catch(e){} return out; }
@@ -706,7 +721,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var el=$("sync"); if(!el) return;
     el.textContent = s==="on" ? "Dados salvos na nuvem." : "Dados salvos só neste aparelho.";
   }
-  var DEV = null, SY = {since:0, q:{}, fl:false, busy:false, at:0};
+  var DEV = null, SY = {since:0, q:{}, fl:false, busy:false, at:0, rec:{}, recP:{}};
   function devInit(){
     DEV=lsGet("dev"); if(!DEV){ DEV="d"+Date.now().toString(36)+Math.floor(Math.random()*46656).toString(36); lsSet("dev", DEV); }
     Object.keys(DB.cx).forEach(function(id){ var c=DB.cx[id]; if(!c.dev){ c.dev=DEV; lsSet("cx-"+id, c); } });   // o que já estava neste computador é dele
@@ -717,13 +732,54 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(k.indexOf("cx-")===0){ var o=getDoc(k); if(o && !mine(o)) return; }     // caixa de outro computador: só leitura
     SY.q[k]=1; clearTimeout(SY.t); SY.t=setTimeout(flush, k==="vales" ? 50 : 1500);
   }
+  function own(k, o){ return k.indexOf("cx-")===0 ? mine(o) : (k.indexOf("hist-")===0 && !!DEV && k.slice(-DEV.length-1)==="-"+DEV); }
+  // Queda de energia: o que este computador gravou por último pode não ter chegado ao disco, e o servidor pode ter mais.
+  // Antes do primeiro envio de cada caixa meu, confere com o servidor e fica com o mais completo.
+  function recOne(id){
+    if(SY.recP[id]) return SY.recP[id];
+    var u0=SY.rec[id]; if(u0===undefined) return Promise.resolve();
+    return (SY.recP[id]=bcall("one", "cx-"+id).then(function(r){
+      delete SY.rec[id]; delete SY.recP[id];
+      var S=r.status===200 && r.resposta && r.resposta.v, L=DB.cx[id]; if(!S || !L || (S.u||0)<=u0) return;
+      S.sv=S.u;
+      if(S.dev!==DEV){ putDoc("cx-"+id, S); lsDel("cx-"+id); }             // a retaguarda fechou este caixa de outro aparelho
+      else if(L.u===u0){ putDoc("cx-"+id, S); lsSet("cx-"+id, S); }        // nada novo aqui: fica com o do servidor
+      else {                                                                 // já houve venda aqui antes de a internet voltar: junta os dois
+        var have={}, mv={}; L.sales.forEach(function(s){ have[s.key]=1; }); L.moves.forEach(function(m){ mv[m.at]=1; });
+        (S.sales||[]).forEach(function(s){ if(!have[s.key]) L.sales.push(s); }); L.sales.sort(function(x,y){ return y.ts-x.ts; });
+        (S.moves||[]).forEach(function(m){ if(!mv[m.at]) L.moves.push(m); }); L.moves.sort(function(x,y){ return x.at-y.at; });
+        save("cx-"+id);
+      }
+      refresh();
+    }, function(e){ delete SY.recP[id]; throw e; }));
+  }
   function flush(){
     if(SY.fl || !ponte()) return;
     var k=Object.keys(SY.q)[0]; if(!k) return;
-    var o=getDoc(k); delete SY.q[k];
-    if(!o){ flush(); return; }
-    SY.fl=true; var u0=o.u;
-    bcall("put", k, o).then(function(r){ if(r && r.status===200 && o.u===u0 && getDoc(k)===o){ o.sv=u0; if(k==="vales" || lsGet(k)) lsSet(k,o); } SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
+    delete SY.q[k];
+    if(!getDoc(k)){ flush(); return; }
+    SY.fl=true;
+    var id=k.indexOf("cx-")===0 ? k.slice(3) : null;
+    (id && SY.rec[id]!==undefined ? recOne(id) : Promise.resolve()).then(function(){
+      var o=getDoc(k); if(!o || (id && !mine(o))) return;
+      var u0=o.u;
+      return bcall("put", k, o).then(function(r){
+        var R=r && r.resposta;
+        if(!r || r.status!==200 || getDoc(k)!==o) return;
+        if(R && R.velho){
+          // o servidor tem uma data mais nova para este registro
+          SY.vel=SY.vel||{}; SY.vel[k]=(SY.vel[k]||0)+1;
+          if(!own(k, o) || SY.vel[k]>5) return;
+          if(!id){ if(R.du){ o.u=Math.max(o.u, R.du)+1; lsSet(k, o); SY.q[k]=1; } return; }
+          return bcall("one", k).then(function(x){
+            var S=x.status===200 && x.resposta && x.resposta.v; if(!S || getDoc(k)!==o) return;
+            if(S.dev!==DEV){ if((S.u||0)>o.u){ S.sv=S.u; putDoc(k, S); lsDel(k); refresh(); } return; }   // a retaguarda fechou de outro aparelho
+            o.u=Math.max(o.u, S.u||0, R.du||0)+1; lsSet(k, o); SY.q[k]=1;                                          // relógio deste computador voltou no tempo: o meu é o certo
+          });
+        }
+        if(o.u===u0){ o.sv=u0; if(k==="vales" || lsGet(k)) lsSet(k,o); }
+      });
+    }).then(function(){ SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
   }
   // Vales: o servidor é quem junta as listas. Aqui só fica o que este computador mexeu e o servidor ainda não tem (r mais alto).
   function mergeVales(rem){
@@ -744,18 +800,19 @@ a.btn{display:block;text-align:center;text-decoration:none}
     SY.busy=true; SY.at=Date.now();
     return bcall("docs", SY.since+"|"+DEV+"|"+(Date.now()-CX_PULL)).then(function(r){
       SY.busy=false; var R=r.resposta; if(r.status!==200 || !R || !R.docs) return;
-      var ch=false;
+      var ch=false, wp=(DB.meta && DB.meta.wipedAt) || 0;
       R.docs.forEach(function(d){
         if(d.u>SY.since) SY.since=d.u;
         if(!isDocKey(d.k) || d.k==="cfg" || !d.v) return;
+        if(wp && (d.v.u||0)<wp && /^(cx|rem|prod)-/.test(d.k)) return;   // teste apagado: não volta
         if(d.k==="vales"){ if(mergeVales(d.v)) ch=true; return; }
         var loc=getDoc(d.k);
         if(d.k.indexOf("cx-")===0){
           // só chegam caixas de outros computadores (ou um caixa meu que a retaguarda fechou de outro aparelho)
-          if(!loc || (d.v.u||0)>(loc.u||0)){ var wasMine=loc && mine(loc); putDoc(d.k, d.v); if(wasMine) lsSet(d.k, d.v); ch=true; }
+          if(!loc || (d.v.u||0)>(loc.u||0)){ var wasMine=loc && mine(loc); d.v.sv=d.v.u; putDoc(d.k, d.v); if(wasMine){ if(d.v.dev===DEV) lsSet(d.k, d.v); else lsDel(d.k); } ch=true; }
           return;
         }
-        if(!loc || (d.v.u||0)>(loc.u||0)){ putDoc(d.k, d.v); lsSet(d.k, d.v); ch=true; }
+        if(!loc || (d.v.u||0)>(loc.u||0)){ d.v.sv=d.v.u; putDoc(d.k, d.v); lsSet(d.k, d.v); ch=true; }   // veio do servidor: já está confirmado
       });
       applyWipe(); setSync("on");
       if(ch) refresh();
@@ -763,15 +820,27 @@ a.btn{display:block;text-align:center;text-decoration:none}
     }, function(){ SY.busy=false; });
   }
   function pullMaybe(){ if(Date.now()-SY.at>10000) pull(); }
-  function save(k){ var o=getDoc(k); if(!o) return; o.u=Date.now(); lsSet(k,o); push(k); }
-  function applyWipe(){
+  function save(k){ var o=getDoc(k); if(!o) return; o.u=Math.max(Date.now(), (o.u||0)+1); lsSet(k,o); push(k); }   // a data nunca anda para trás, mesmo se o relógio do computador mudar
+  function saveNow(k){ save(k); clearTimeout(SY.t); flush(); }   // venda fechada: sobe para a nuvem na hora
+  function applyWipe(){   // testes apagados: caixas, remessas, cadastros e resumos de antes somem de todos os aparelhos
     var w=(DB.meta && DB.meta.wipedAt) || 0; if(!w) return;
     Object.keys(DB.cx).forEach(function(id){ if((DB.cx[id].u||0)<w){ delete DB.cx[id]; lsDel("cx-"+id); } });
+    Object.keys(DB.rem).forEach(function(id){ if((DB.rem[id].u||0)<w){ delete DB.rem[id]; lsDel("rem-"+id); } });
+    var ch=false; Object.keys(DB.prod).forEach(function(id){ if((DB.prod[id].u||0)<w){ delete DB.prod[id]; lsDel("prod-"+id); ch=true; } });
+    if(ch) cadSync();
+    Object.keys(DB.hist).forEach(function(key){
+      var H=DB.hist[key], n=0; if(H.dev==="bling" || key.slice(0,7)==="0000-00") return;
+      Object.keys(H.cx).forEach(function(id){ var x=H.cx[id]; if(x.h && x.h.at<w){ delete H.cx[id]; n++; } });
+      if(n) save("hist-"+key);
+    });
+    if(typeof HW==="object" && HW && HW.w!==w){ HW={sale:0, cx:0, rem:0, w:w}; lsSet("hw", HW); }
   }
   function connect(){
     if(!DEV) devInit();
     SY.since=Date.now()-35*86400000;
+    Object.keys(DB.cx).forEach(function(id){ var c=DB.cx[id]; if(c.dev && c.dev!==DEV) lsDel("cx-"+id); });   // caixa de outro computador não mora aqui: vem do servidor
     if(!ponte()){ setSync("local"); return; }
+    SY.rec={}; allCx().forEach(function(c){ if(mine(c) && (c.status==="aberto" || (c.closed && Date.now()-c.closed.at<3*DAY))) SY.rec[c.id]=c.u||0; });
     // só reenvia o que o servidor ainda não confirmou
     allCx().forEach(function(c){ if(mine(c) && c.sv!==c.u) SY.q["cx-"+c.id]=1; }); if(DB.vales.list.length) SY.q.vales=1;
     Object.keys(DB.rem).forEach(function(id){ if(DB.rem[id].sv!==DB.rem[id].u) SY.q["rem-"+id]=1; });
@@ -780,7 +849,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
     histDocs(Date.now()-40*DAY, Date.now());
     setTimeout(archiveRun, 8000); setInterval(archiveRun, 6*3600000);
     setTimeout(function(){ catSyncBling(); siteLoad(); }, 5000); setInterval(function(){ catSyncBling(); siteLoad(); }, 120000);
-    pull().then(function(){ flush(); });
+    var rec=Promise.resolve();
+    Object.keys(SY.rec).forEach(function(id){ rec=rec.then(function(){ return recOne(id); }).catch(function(){}); });
+    rec.then(pull).then(function(){ flush(); });
     setInterval(pull, 30000);
   }
 
@@ -803,7 +874,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   function liberaBy(pw){ return users().filter(function(u){ return (isBack(u) || u.libera) && okPw(u, pw); })[0] || null; }
   function managerBy(pw){ return users().filter(function(u){ return isBack(u) && okPw(u, pw); })[0] || null; }
-  function nextSaleN(){ var m=Math.max(1000, HW.sale||0); allCx().forEach(function(c){ c.sales.forEach(function(s){ if(s.n>m) m=s.n; }); }); return m+1; }
+  function nextSaleN(g){ var m=Math.max(1000, HW.sale||0); allCx().forEach(function(c){ c.sales.forEach(function(s){ if(s.n>m) m=s.n; }); }); var n=m+1; if((n%2===1) !== (g!==2)) n++; return n; }   // Caixa 1: ímpar · Caixa 2: par
   function nextCxN(){ var m=HW.cx||0; allCx().forEach(function(c){ if(c.n>m) m=c.n; }); return m+1; }
   function valeCode(){
     var A="ABCDEFGHJKMNPQRSTUVWXYZ23456789", c;
@@ -940,7 +1011,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var a=P.from, b=P.to+DAY, S={}, M={}, A=aggNew(), here={}, seen={};
     allCx().forEach(function(k){ here[k.id]=1; k.sales.forEach(function(s){ if(s.ts<a || s.ts>=b) return; aggSale(A, S, M, s); }); });
     histDocs(a, b).forEach(function(H){ Object.keys(H.cx||{}).forEach(function(id){
-      if(here[id] || seen[id]) return; seen[id]=1;
+      if(here[id] || seen[id] || !histOk(H, H.cx[id])) return; seen[id]=1;
       var d=H.cx[id].d||{}; Object.keys(d).forEach(function(day){ var t=fromIso(day); if(t!==null && t>=a && t<b) aggMerge(A, S, M, d[day]); });
     }); });
     A.pieces=Object.keys(M).map(function(x){ return M[x]; }).sort(function(x,y){ return y.n-x.n || x.nome.localeCompare(y.nome); });
@@ -971,14 +1042,45 @@ a.btn{display:block;text-align:center;text-decoration:none}
     Object.keys(DB.hist).forEach(function(key){ if(ms.indexOf(key.slice(0,7))>=0) out["hist-"+key]=DB.hist[key]; });
     return Object.keys(out).map(function(k){ return out[k]; });
   }
+  function histOk(H, X){ var w=(DB.meta && DB.meta.wipedAt) || 0; return !(w && H.dev!=="bling" && X && X.h && X.h.at<w); }   // resumo de teste apagado não conta
   function histHeads(){   // caixas fechados que já não estão inteiros neste aparelho
     var out={}, now=Date.now();
-    histDocs(now-62*DAY, now).forEach(function(H){ Object.keys(H.cx||{}).forEach(function(id){ if(!DB.cx[id] && H.cx[id].h) out[id]=H.cx[id].h; }); });
+    histDocs(now-62*DAY, now).forEach(function(H){ Object.keys(H.cx||{}).forEach(function(id){ if(!DB.cx[id] && H.cx[id].h && histOk(H, H.cx[id])) out[id]=H.cx[id].h; }); });
     return Object.keys(out).map(function(id){ return out[id]; });
+  }
+  function histEntry(c){
+    var st=stats(c);
+    return {h:{id:c.id, u:c.u, n:c.n, gav:gavOf(c), user:c.user, userNome:c.userNome, openAt:c.openAt, at:c.closed.at, leave:c.closed.leave, forced:!!c.closed.forced, fat:st.fat, ns:st.n,
+               flags:flagsOf(c, st).slice(0,80).map(function(f){ return {txt:f.txt, val:f.val||"", neg:!!f.neg}; })}, d:cxDays(c)};
+  }
+  // Antes de gravar o resumo do mês, junta com o que o servidor já tem deste aparelho: nunca grava por cima com menos.
+  function histPush(key){
+    var w=(DB.meta && DB.meta.wipedAt) || 0;
+    bcall("pre", "hist-"+key.slice(0,7)+"-").then(function(r){
+      var H=DB.hist[key]; if(r.status!==200 || !H) return;
+      ((r.resposta && r.resposta.docs) || []).forEach(function(x){
+        if(x.k!=="hist-"+key || !x.v || !x.v.cx) return;
+        Object.keys(x.v.cx).forEach(function(id){ var e=x.v.cx[id]; if(!H.cx[id] && !(w && e.h && e.h.at<w)) H.cx[id]=e; });
+      });
+      delete H.pend; save("hist-"+key);
+    }, function(){});
+  }
+  function histAdopt(){
+    if(!ponte() || !DEV) return;
+    var now=Date.now();
+    allCx().forEach(function(c){
+      if(mine(c) || c.tmp || c.status!=="fechado" || !c.closed || now-c.closed.at<3*DAY) return;
+      var mo=ym(c.openAt), h=HM[mo]; if(!h || h.pend || now-h.at>600000) return;
+      var key=mo+"-"+DEV, H=DB.hist[key];
+      if((H && H.cx[c.id]) || Object.keys(h.docs).some(function(k){ var x=h.docs[k].cx; return !!(x && x[c.id]); })) return;
+      H=H || (DB.hist[key]={dev:DEV, cx:{}});
+      H.cx[c.id]=histEntry(c); H.pend=1;
+    });
+    Object.keys(DB.hist).forEach(function(key){ if(DB.hist[key].pend) histPush(key); });
   }
   function archiveRun(){
     if(!ponte()) return; if(!DEV) devInit();
-    var now=Date.now(), touched={};
+    var now=Date.now();
     // 1) sai do computador o caixa antigo que o servidor já tem inteiro e resumido
     Object.keys(DB.hist).forEach(function(key){
       var H=DB.hist[key]; if(!H.sv || H.sv!==H.u) return;
@@ -998,16 +1100,15 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(!DB.hist[key] && mo<ym(now-45*DAY)) return;   // mês antigo já saiu deste computador: não recria por cima
       var H=DB.hist[key] || (DB.hist[key]={dev:DEV, cx:{}}), old=H.cx[c.id];
       if(old && old.h.u===c.u) return;
-      var st=stats(c);
-      H.cx[c.id]={h:{id:c.id, u:c.u, n:c.n, gav:gavOf(c), user:c.user, userNome:c.userNome, openAt:c.openAt, at:c.closed.at, leave:c.closed.leave, forced:!!c.closed.forced, fat:st.fat, ns:st.n,
-                     flags:flagsOf(c, st).slice(0,80).map(function(f){ return {txt:f.txt, val:f.val||"", neg:!!f.neg}; })}, d:cxDays(c)};
-      touched[key]=1;
+      H.cx[c.id]=histEntry(c); H.pend=1;
     });
-    Object.keys(touched).forEach(function(key){ save("hist-"+key); });
+    Object.keys(DB.hist).forEach(function(key){ if(DB.hist[key].pend) histPush(key); });
+    // caixa de outro computador que ficou sem resumo (computador quebrou ou foi trocado): confere daqui a pouco e resume no lugar dele
+    histEnsure([ym(now), ym(now-31*DAY)]); setTimeout(histAdopt, 20000);
     // 3) resumo de mês antigo, já confirmado, também sai do computador (fica no servidor)
     Object.keys(DB.hist).forEach(function(key){
       var H=DB.hist[key];
-      if(H.sv===H.u && key.slice(0,7)<ym(now-45*DAY) && !Object.keys(H.cx).some(function(id){ return !!DB.cx[id]; })){ delete DB.hist[key]; lsDel("hist-"+key); }
+      if(!H.pend && H.sv===H.u && key.slice(0,7)<ym(now-45*DAY) && !Object.keys(H.cx).some(function(id){ return !!DB.cx[id]; })){ delete DB.hist[key]; lsDel("hist-"+key); }
     });
   }
 
@@ -1056,7 +1157,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(IMP_BUSY || IMP.st!=="run" || !ponte() || !isBack(UI.user)) return;
     var later=function(){ IMP_BUSY=false; clearTimeout(IMP_T); IMP_T=setTimeout(impStep, 20000); };
     if(IMP.day<(IMP.end||IMP_END)){
-      IMP_BUSY=true; impFlush(function(ok){ if(!ok){ later(); return; } IMP_BUSY=false; IMP.st="done"; IMP.cur=null; impSave(); refresh(); });
+      IMP_BUSY=true; impFlush(function(ok){ if(!ok){ later(); return; } IMP_BUSY=false; IMP.st="done"; IMP.cur=null; IMP.sh=0; impSave(); refresh(); });
       return;
     }
     IMP_BUSY=true;
@@ -1089,8 +1190,20 @@ a.btn{display:block;text-align:center;text-decoration:none}
       }, fail);
     })(1);
   }
+  function impShare(){
+    if(!ponte() || !isBack(UI.user)) return;
+    if(IMP.st==="done" && !IMP.sh){ DB.hist["0000-00-imp"]={dev:"imp", cx:{}, st:"done", top:IMP.top, n:IMP.n, tot:IMP.tot}; save("hist-0000-00-imp"); IMP.sh=1; impSave(); }
+    if((IMP.st==="" || IMP.st==="done") && !impShare.asked){
+      impShare.asked=1;
+      bcall("pre", "hist-0000-00-").then(function(r){
+        var x=((r.resposta && r.resposta.docs) || []).filter(function(d){ return d.k==="hist-0000-00-imp"; })[0], v=x && x.v;
+        if(!v || v.st!=="done" || !v.top || (IMP.st!=="" && IMP.st!=="done") || (IMP.st==="done" && IMP.top>=v.top)) return;
+        IMP={ver:IMP_VER, st:"done", day:"", top:v.top, end:"", n:v.n||0, tot:v.tot||0, cur:null, sh:1}; impSave(); if(UI.view==="admin") impText();
+      }, function(){ impShare.asked=0; });
+    }
+  }
   function impText(){
-    var c=$("ad-imp-card"); if(!c) return; c.hidden = !isBack(UI.user) || !ponte();
+    var c=$("ad-imp-card"); if(!c) return; c.hidden = !isBack(UI.user) || !ponte(); impShare();
     var t=$("ad-imp-txt"), b=$("ad-imp"), d=IMP.day ? fd(fromIso(IMP.day)) : "";
     b.hidden=false;
     if(IMP.st==="done"){ t.textContent="Pronto: "+plural(IMP.n,"venda antiga guardada","vendas antigas guardadas")+" · "+brl(IMP.tot)+" · até "+fd(fromIso(IMP.top))+"."; b.textContent="Importar o que falta"; b.hidden = IMP.top>=iso(Date.now()-DAY); }
@@ -1155,9 +1268,10 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var f=since.getFullYear()+"-"+p2(since.getMonth()+1)+"-"+p2(since.getDate())+" "+p2(since.getHours())+":"+p2(since.getMinutes())+":00";
     (function pg(p){
       bcall("get", "produtos?pagina="+p+"&limite=100&criterio=2&tipo=P&dataAlteracaoInicial="+encodeURIComponent(f)).then(function(r){
+        if(r.status!==200){ CAT.chk=Date.now()-3000000; catSyncBling.busy=false; return; }
         var L=(r.resposta && r.resposta.data) || [];
         L.forEach(function(d){ if(d.formato==="V") ids.push(d.id); else if(d.formato==="S") one(d); });
-        if(L.length>=100 && p<8){ pg(p+1); return; }
+        if(L.length>=100 && p<40){ setTimeout(function(){ pg(p+1); }, 400); return; }
         CAT.q=ids; CAT.at=stamp; det(40);
       }, function(){ CAT.chk=Date.now()-3000000; catSyncBling.busy=false; });
     })(1);
@@ -1269,11 +1383,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
     });
   }
   // Peça vendida que o Bling diz não ter: entra 1 na Loja (com o motivo) e sai na venda. Nunca fica negativo, nunca trava.
-  function blFill(s){
+  function blFill(s, strict){
     var b=s.bl, q={}; s.out.forEach(function(l){ q[l.sku]=(q[l.sku]||0)+l.qty; });
     var skus=Object.keys(q);
     return bcall("get","estoques/saldos?"+skus.map(function(c){ return "idsProdutos[]="+BL.pid[c]; }).join("&")).then(function(r){
-      var fis={}; ((r.resposta && r.resposta.data) || []).forEach(function(x){ var dep=(x.depositos||[]).filter(function(y){ return y.id===LOJA; })[0]; fis[String(x.produto.codigo)]=dep ? Math.max(dep.saldoFisico,0) : 0; });
+      var fis={}; ((r.resposta && r.resposta.data) || []).forEach(function(x){ var dep=(x.depositos||[]).filter(function(y){ return y.id===LOJA; })[0]; fis[String(x.produto.codigo)]=dep ? Math.max(strict ? Math.min(dep.saldoFisico, dep.saldoVirtual) : dep.saldoFisico, 0) : 0; });
       var chain=Promise.resolve();
       skus.forEach(function(c){
         var falta=q[c]-(fis[c]||0); if(falta<=0) return;
@@ -1308,18 +1422,23 @@ a.btn{display:block;text-align:center;text-decoration:none}
           var f=r && r.resposta && r.resposta.data && r.resposta.data[0];
           if(f){ b.id=f.id; b.num=f.numero; return; }
           b.sent=true; keep();
-          return bcall("post","pedidos/vendas", blBody(s)).then(function(r2_){
-            var d=r2_.resposta && r2_.resposta.data;
-            if(r2_.status>=400 || !d || !d.id) throw {bl:blErr(r2_)};
-            b.id=d.id; b.num=d.numero || ""; keep();
-          });
+          var cria=function(n){
+            return bcall("post","pedidos/vendas", blBody(s)).then(function(r2_){
+              var d=r2_.resposta && r2_.resposta.data;
+              if(r2_.status<400 && d && d.id){ b.id=d.id; b.num=d.numero || ""; keep(); return; }
+              // o Bling recusa o pedido inteiro quando falta saldo na Loja: entra a peça que falta (com o motivo) e tenta de novo
+              if(r2_.status>=400 && JSON.stringify(r2_.resposta||"").indexOf("insuficiente")>=0 && n<2) return blFill(s, n===1).then(function(){ return cria(n+1); });
+              throw {bl:blErr(r2_)};
+            });
+          };
+          return cria(0);
         });
       }).then(function(){
         if(b.est) return;
         var low=function(r){ return r.status>=400 && JSON.stringify(r.resposta||"").indexOf("insuficiente")>=0; };
         var lanca=function(){ return bcall("post","pedidos/vendas/"+b.id+"/lancar-estoque/"+LOJA); };
         return lanca().then(function(r){ return low(r) ? blFill(s).then(lanca) : r; })
-          .then(function(r){ return low(r) ? blFill(s).then(lanca) : r; })
+          .then(function(r){ return low(r) ? blFill(s, true).then(lanca) : r; })
           .then(function(r){
             // o Bling não baixa duas vezes o mesmo pedido: se responder que o estoque já foi lançado, está feito
             if(r.status>=400 && !/j[aá] possui estoque lan[cç]ado|estoque j[aá] foi lan[cç]ado/i.test(blErr(r))) throw {bl:"Estoque: "+blErr(r)};
@@ -1362,7 +1481,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   // Venda com erro tenta de novo sozinha uma vez por dia (ao abrir o aplicativo ou entrar), sem depender da retaguarda.
   function blAuto(){
     var d=iso(Date.now()), any=false;
-    allCx().forEach(function(k){ if(!mine(k)) return; var ch=false; k.sales.forEach(function(s){ var b=s.bl; if(b && b.st==="erro" && b.auto!==d){ b.auto=d; b.st = s.canceled ? "cancelar" : "fila"; b.tries=0; b.net=0; ch=true; } }); if(ch){ save("cx-"+k.id); any=true; } });
+    allCx().forEach(function(k){ if(!mine(k)) return; var ch=false; k.sales.forEach(function(s){ var b=s.bl; if(b && b.st==="erro" && b.auto!==d && Date.now()-s.ts<3*DAY){ b.auto=d; b.st = s.canceled ? "cancelar" : "fila"; b.tries=0; b.net=0; ch=true; } }); if(ch){ save("cx-"+k.id); any=true; } });
     if(any) setTimeout(pump, 200);
   }
   function blFoot(){
@@ -1392,16 +1511,16 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var rows=[]; allCx().forEach(function(k){ k.sales.forEach(function(s){ if(s.bl && ["fila","erro","manual","cancelar"].indexOf(s.bl.st)>=0 && !(s.canceled && s.bl.st==="manual")) rows.push({k:k, s:s}); }); });
     rows.sort(function(a,b){ return b.s.ts-a.s.ts; });
     $("bl-n").textContent = rows.length ? plural(rows.length,"pendente","pendentes") : "";
-    var nErr=rows.filter(function(x){ return x.s.bl.st==="erro"; }).length;
+    var nErr=rows.filter(function(x){ return x.s.bl.st==="erro" && mine(x.k); }).length;
     $("ad-bl").innerHTML = rows.length ? (nErr>1 ? '<div class="kv-row"><span>'+nErr+' com erro</span><b><button type="button" class="sm line" data-blretry="*">Tentar todas de novo</button></b></div>' : '') + rows.map(function(x){
-      var s=x.s, b=s.bl, why = b.st==="manual" ? (s.back.length ? "troca" : "vale-presente")+": lançar à mão no Bling" : b.st==="erro" ? b.msg : b.st==="cancelar" ? "cancelando" : "na fila";
+      var s=x.s, b=s.bl, why = b.st==="manual" ? (s.back.length ? "troca" : "vale-presente")+": lançar à mão no Bling" : b.st==="erro" ? b.msg+(mine(x.k) ? "" : " · Para tentar de novo: abrir o PDV no computador do "+cxName(x.k)+".") : b.st==="cancelar" ? "cancelando" : "na fila";
       return '<div class="kv-row"><span>nº '+s.n+' · '+fdt(s.ts)+' · '+esc(s.seller)+' · '+brl(Math.max(s.t.due,0))+'<span class="sub" style="display:block">'+esc(why||"")+'</span></span>'+
-        (b.st==="erro" ? '<b><button type="button" class="sm line" data-blretry="'+esc(s.key)+'">Tentar de novo</button></b>' : '<b></b>')+'</div>';
+        (b.st==="erro" && mine(x.k) ? '<b><button type="button" class="sm line" data-blretry="'+esc(s.key)+'">Tentar de novo</button></b>' : '<b></b>')+'</div>';
     }).join("") : '<p class="none">'+(ponte() ? "Tudo enviado ao Bling." : "Este computador ainda não está ligado ao Bling.")+'</p>';
   }
   $("ad-bl").addEventListener("click", function(e){
     var b=e.target.closest("[data-blretry]"); if(!b) return;
-    allCx().forEach(function(k){ k.sales.forEach(function(s){ if((b.dataset.blretry==="*" || s.key===b.dataset.blretry) && s.bl && s.bl.st==="erro"){ s.bl.st = s.canceled ? "cancelar" : "fila"; s.bl.msg=""; s.bl.tries=0; s.bl.net=0; save("cx-"+k.id); } }); });
+    allCx().forEach(function(k){ if(!mine(k)) return; k.sales.forEach(function(s){ if((b.dataset.blretry==="*" || s.key===b.dataset.blretry) && s.bl && s.bl.st==="erro"){ s.bl.st = s.canceled ? "cancelar" : "fila"; s.bl.msg=""; s.bl.tries=0; s.bl.net=0; save("cx-"+k.id); } }); });
     renderBling(); pump();
   });
   // Ativação: o endereço e a chave da ponte ficam cifrados no site. O código de ativação abre e guarda neste computador.
@@ -1483,7 +1602,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     });
     st.canc.forEach(function(s){ F.push({txt:"Venda cancelada · nº "+s.n+" · "+s.seller+" · "+s.canceled.why+" · por "+(s.canceled.by||"caixa")+" às "+ft(s.canceled.at), val:brl(Math.max(s.t.due,0)), neg:true}); });
     if(k.tries.length){ var l=k.tries[k.tries.length-1]; F.push({txt:"Tentou fechar com diferença · "+plural(k.tries.length,"vez","vezes")+" · última às "+ft(l.at), val:diffText(l.diffs), neg:true}); }
-    if(k.closed && k.closed.forced) F.push({txt:"Fechado pela retaguarda com diferença · "+k.closed.forced.why, val:diffText(k.closed.forced.diffs), neg:true});
+    if(k.closed && k.closed.forced) F.push({txt:(k.closed.forced.semConf ? "Fechado pela retaguarda sem conferência · " : "Fechado pela retaguarda com diferença · ")+k.closed.forced.why, val:diffText(k.closed.forced.diffs), neg:true});
     return F;
   }
 
@@ -1770,6 +1889,13 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var k=curCx(), c=UI.cart, t=totals(c);
     if(!k){ showErr("O caixa está fechado. Abra o caixa antes de vender."); return; }
     if(!c.out.length && !c.back.length && !c.vps.length){ showErr("Escolha a peça."); return; }
+    if(LSFAIL && navigator.onLine===false){ showErr("Este computador não está conseguindo gravar e está sem internet. Não venda aqui: avise o Denis."); return; }
+    if(c.vales.length && ponte() && !(UI.vfin && Date.now()-UI.vfin<8000)){
+      // vale-presente: confere na nuvem agora, para o mesmo vale não ser aceito nos dois caixas
+      showErr("Conferindo o vale-presente…");
+      var vdone=false, vtm=null, vgo=function(){ if(vdone) return; vdone=true; clearTimeout(vtm); UI.vfin=Date.now(); if(UI.view==="sell") $("finish").click(); };
+      vtm=setTimeout(vgo, 4000); SY.busy=false; pull().then(vgo, vgo); return;
+    }
     var old=c.vales.filter(function(x){ var v=findVale(x.code); return !v || v.canceled || v.saldo!==x.saldo; })[0];
     if(old){ showErr("O vale "+old.code+" mudou depois que foi digitado. Tire e digite de novo."); return; }
     if(c.back.some(function(b){ return !b.reason; })){ showErr("Marque o motivo da troca."); return; }
@@ -1787,7 +1913,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(t.troco>0 && t.cash<t.troco){ showErr("O valor passou do total. Acerte o pagamento."); return; }
     }
     var now=Date.now(), valesChanged=false;
-    var sale = {n:nextSaleN(), ts:now, at:ft(now), seller:c.seller, by:UI.user.nome, canal:c.canal,
+    var sale = {n:nextSaleN(gavOf(k)), ts:now, at:ft(now), seller:c.seller, by:UI.user.nome, canal:c.canal,
       out:c.out.map(line),
       vps:c.vps.map(function(v){ return {code:valeCode(), v:v.v, until:plus3m(now)}; }), frete:t.frete,
       back:c.back.map(function(b){ return {sku:b.sku,label:b.label,value:b.value,kind:b.kind,reason:b.reason}; }),
@@ -1798,7 +1924,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     sale.bl = {st: blNeed(sale) ? "fila" : "nao", tries:0};
     sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); v.r=(v.r||0)+1; valesChanged=true; } } });
     sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, r:1, until:v.until}); valesChanged=true; });
-    k.sales.unshift(sale); save("cx-"+k.id); if(valesChanged) save("vales"); setTimeout(pump, 50);
+    k.sales.unshift(sale); saveNow("cx-"+k.id); if(valesChanged) save("vales"); setTimeout(pump, 50); UI.vfin=0;
     UI.last=sale; UI.cart=newCart(); UI.ns=null; UI.printNow=true; renderNs();
     ["q","bq","disc-v","disc-why","disc-pw","frete","vp-v","vale-code"].forEach(function(i){ $(i).value=""; });
     $("disc-box").hidden=true; $("vp-box").hidden=true;
@@ -2047,7 +2173,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   /* ---------- caixas anteriores e relatório ---------- */
   function cxLi(k){
     var st=k.stub ? {fat:k.h.fat, n:k.h.ns} : stats(k), c=k.closed;
-    return '<li><div class="d1"><span class="cd">'+cxName(k)+' · '+esc(k.userNome)+'</span><span class="tags">'+(c.forced?'<span class="pill bad">fechado com diferença</span>':'<span class="pill ok">bateu</span>')+'</span></div>'+
+    return '<li><div class="d1"><span class="cd">'+cxName(k)+' · '+esc(k.userNome)+'</span><span class="tags">'+(c.forced?'<span class="pill bad">fechado pela retaguarda</span>':'<span class="pill ok">bateu</span>')+'</span></div>'+
       '<p class="ln"><span class="k">Aberto</span> '+fdt(k.openAt)+'</p><p class="ln"><span class="k">Fechado</span> '+fdt(c.at)+'</p>'+
       '<p class="ln"><span class="k">Faturou</span> <b>'+brl(st.fat)+'</b> · '+plural(st.n,"venda","vendas")+' · ficou '+brl(c.leave)+' na gaveta</p>'+
       '<div><button type="button" class="sm line" data-rep="'+esc(k.id)+'">Ver relatório</button></div></li>';
@@ -2091,6 +2217,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     S(); H("CONFERÊNCIA");
     if(!c) T("O caixa ainda não foi fechado.");
     else if(!c.forced) T("Tudo bateu.");
+    else if(c.forced.semConf){ T("Fechado pela retaguarda sem conferência (caixa esquecido aberto)."); T("Motivo: "+c.forced.why); }
     else { T("Fechado pela retaguarda com diferença."); T(diffText(c.forced.diffs)); T("Motivo: "+c.forced.why); }
     if(st.lines.length){
       S(); H("TROCAS E DEFEITOS");
@@ -2143,8 +2270,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
         '<p class="ln"><span class="k">Abriu</span> '+fdt(k.openAt)+' · com '+brl(k.float)+'</p>'+
         '<p class="ln"><span class="k">Vendeu</span> <b>'+brl(st.fat)+'</b> · '+plural(st.n,"venda","vendas")+'</p>';
       if(last) h+='<p class="ln"><span class="k">Difer.</span> '+esc(diffText(last.diffs))+' · às '+ft(last.at)+' · '+plural(k.tries.length,"tentativa","tentativas")+'</p>';
-      h+='<div class="btns"><button type="button" class="sm line" data-rep="'+esc(k.id)+'">Ver parcial</button>'+(boss && last && UI.force!==k.id ? '<button type="button" class="sm line" data-force="'+esc(k.id)+'">Fechar com diferença</button>' : '')+'</div>';
-      if(UI.force===k.id) h+='<div class="box bad"><p class="t">Fechar o '+cxName(k)+' mesmo com diferença?</p><div class="stack">'+
+      h+='<div class="btns"><button type="button" class="sm line" data-rep="'+esc(k.id)+'">Ver parcial</button>'+(boss && UI.force!==k.id ? '<button type="button" class="sm line" data-force="'+esc(k.id)+'">'+(last ? "Fechar com diferença" : "Fechar caixa esquecido")+'</button>' : '')+'</div>';
+      if(UI.force===k.id) h+='<div class="box bad"><p class="t">'+(last ? 'Fechar o '+cxName(k)+' mesmo com diferença?' : 'Fechar o '+cxName(k)+' sem conferência? Use só quando a operadora esqueceu o caixa aberto.')+'</p><div class="stack">'+
         '<input class="field" id="force-leave" type="text" inputmode="decimal" placeholder="Quanto ficou na gaveta (R$)" autocomplete="off" aria-label="Quanto ficou na gaveta">'+
         '<input class="field" id="force-why" type="text" placeholder="Motivo" autocomplete="off" aria-label="Motivo"></div>'+
         '<div class="btns"><button type="button" class="sm danger" data-forceok="'+esc(k.id)+'">Fechar caixa</button><button type="button" class="sm" data-forceno="1">Voltar</button></div><p class="err" id="force-err" hidden></p></div>';
@@ -2188,24 +2315,37 @@ a.btn{display:block;text-align:center;text-decoration:none}
       var last=k.tries[k.tries.length-1];
       if(leave===null || $("force-leave").value.trim()===""){ er.textContent="Digite quanto ficou na gaveta."; er.hidden=false; return; }
       if(!why){ er.textContent="Escreva o motivo."; er.hidden=false; return; }
+      var cnt=last ? last.counted : null;
+      if(!cnt){ var fst=stats(k); cnt={}; CONF.forEach(function(c){ cnt[c.id]=expected(fst, c.id); }); }   // sem conferência: fica o que o sistema esperava
       k.status="fechado";
-      k.closed={at:Date.now(), by:UI.user.nome, counted:last.counted, leave:leave, withdraw:Math.max(0, r2(last.counted.dinheiro-leave)), forced:{why:why, diffs:last.diffs}};
+      k.closed={at:Date.now(), by:UI.user.nome, counted:cnt, leave:leave, withdraw:Math.max(0, r2(cnt.dinheiro-leave)), forced:{why:why, diffs:last ? last.diffs : {}, semConf:!last}};
       save("cx-"+k.id); UI.force=null; renderAdmin();
     }
   });
-  $("wipe").addEventListener("click", function(){ $("wipe-box").hidden=false; });
+  $("wipe").addEventListener("click", function(){
+    // venda de teste que foi para o Bling e não foi cancelada no caixa continua lá: avisa quais são
+    var left=[]; allCx().forEach(function(k){ k.sales.forEach(function(s){ if(!s.canceled && s.bl && s.bl.st==="ok" && s.bl.id) left.push(s.bl.num || s.bl.id); }); });
+    var el=$("wipe-bl"); el.hidden=!left.length;
+    el.textContent = left.length ? "Atenção: "+plural(left.length,"venda de teste ficou","vendas de teste ficaram")+" no Bling sem cancelar (pedido nº "+left.slice(0,30).join(", ")+"). Apagar aqui não cancela no Bling: cancele no caixa antes, ou peça para cancelar no Bling." : "";
+    $("wipe-box").hidden=false;
+  });
   $("wipe-no").addEventListener("click", function(){ $("wipe-box").hidden=true; });
   $("wipe-ok").addEventListener("click", function(){
-    var er=$("wipe-err");
+    var er=$("wipe-err"), now=Date.now();
     if(!managerBy($("wipe-pw").value)){ er.textContent="Senha errada."; er.hidden=false; return; }
+    if($("wipe-word").value.trim().toUpperCase()!=="APAGAR"){ er.textContent="Escreva APAGAR para confirmar."; er.hidden=false; return; }
     if(blQueue().length){ er.textContent="Ainda há venda indo para o Bling. Espere terminar."; er.hidden=false; return; }
     Object.keys(DB.cx).forEach(function(id){
       lsDel("cx-"+id);
       if(ponte()) bcall("del", "cx-"+id).catch(function(){});
     });
-    DB.cx={}; DB.vales={list:[], w:Date.now()}; DB.meta={wipedAt:Date.now(), live:Date.now()};
-    save("meta"); save("vales");
-    $("wipe-pw").value=""; er.hidden=true; $("wipe-box").hidden=true; UI.force=null; renderAdmin();
+    Object.keys(DB.rem).forEach(function(id){ lsDel("rem-"+id); });
+    Object.keys(DB.prod).forEach(function(id){ lsDel("prod-"+id); });
+    DB.cx={}; DB.rem={}; DB.prod={}; DB.vales={list:[], w:now}; DB.meta={wipedAt:now, live:now};
+    Object.keys(DB.hist).forEach(function(key){ var H=DB.hist[key]; if(H.dev==="bling" || key.slice(0,7)==="0000-00") return; H.cx={}; delete H.pend; save("hist-"+key); });
+    HW={sale:0, cx:0, rem:0, w:now}; lsSet("hw", HW);
+    save("meta"); save("vales"); cadSync();
+    $("wipe-pw").value=""; $("wipe-word").value=""; er.hidden=true; $("wipe-box").hidden=true; UI.force=null; renderAdmin();
   });
 
   /* ---------- telas ---------- */
@@ -2267,8 +2407,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     DB.prod[p.id]=p; p.sizes.forEach(function(s){ s.sku=cadCode(); });
     var loja=p.sizes.filter(function(s){ return s.loja>0; });
     if(loja.length){   // a parte da loja vai por remessa, para a loja conferir quando chegar
-      var mx=0; remAll().forEach(function(x){ if(x.n>mx) mx=x.n; });
-      var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:mx+1, st:"caminho", to:"loja", by:u.nome, at:Date.now(), prod:p.id,
+      var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:remNextN("loja"), st:"caminho", to:"loja", by:u.nome, at:Date.now(), prod:p.id,
              items:loja.map(function(s){ return {sku:s.sku, label:p.nome+" "+p.cor+" "+s.t, qty:s.loja, rec:0, price:p.preco}; })};
       DB.rem[r.id]=r; p.rem=r.id; save("rem-"+r.id);
     }
@@ -2356,9 +2495,16 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(old){ delete DB.rem[id]; lsDel("rem-"+id); } });
   }
   function remWay(){ return remAll().filter(function(r){ return r.st==="caminho"; }); }
+  function remNextN(to){   // E-commerce → Loja: número ímpar · Loja → E-commerce: par. Dois aparelhos nunca criam o mesmo número.
+    var m=HW.rem||0; remAll().forEach(function(x){ if(x.n>m) m=x.n; });
+    var n=m+1; if((n%2===1) !== (to!=="site")) n++;
+    HW.rem=n; lsSet("hw", HW); return n;
+  }
+  function remLock(r){ if(!DEV) devInit(); return !!(r && r.cdev && r.cdev!==DEV); }   // outra pessoa está conferindo em outro aparelho
   function remNo(r){ return "Remessa "+String(r.n).padStart(4,"0"); }
   function remPill(i){ var d=i.rec-i.qty; return d===0 ? '<span class="pill ok">Certo</span>' : d<0 ? '<span class="pill bad">'+(-d)+' a menos</span>' : '<span class="pill warn">'+d+' a mais</span>'; }
   function remStPill(r){
+    if(r.st==="cancelada") return '<span class="pill bad">Cancelada</span>';
     if(r.st==="caminho") return '<span class="pill warn">A caminho</span>';
     var d=remDiffs(r), o=d.filter(function(i){ return !i.res; }).length;
     return !d.length ? '<span class="pill ok">Tudo certo</span>' : o ? '<span class="pill bad">'+plural(o,"pendência","pendências")+'</span>' : '<span class="pill off">Resolvida</span>';
@@ -2377,11 +2523,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
     return hits.length ? hits.map(function(p){ return '<button type="button" class="res" data-dadd="'+esc(p.sku)+'"><span><b>'+esc(p.label)+'</b><span class="sub" style="display:block">cód. '+esc(p.sku)+'</span></span><span class="price">Adicionar</span></button>'; }).join("") : '<p class="none">Não achei essa peça.</p>';
   }
   function remAdd(p){ var d=UI.rm.draft, it=d.filter(function(x){ return x.sku===p.sku; })[0]; if(it) it.qty++; else d.push({sku:p.sku, label:p.label, qty:1, price:p.preco||0}); }
-  function remConfHTML(r){
+  function remConfHTML(r, ro){
     return r.items.map(function(i){
       var f=i.qty-i.rec;
       var st = i.extra ? '<b style="color:var(--warn)">Não estava na remessa</b>' : f===0 ? '<b style="color:var(--ok)">Completo</b>' : f>0 ? '<b style="color:var(--bad)">'+(f===1 ? "Falta 1" : "Faltam "+f)+'</b>' : '<b style="color:var(--warn)">'+(-f)+' a mais</b>';
-      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(i.label)+'<span class="sub">'+(i.extra ? '' : 'Tem que ter '+i.qty+' · ')+st+'</span></div><div class="it-r">'+remStep("data-cq", i.sku, i.rec)+'</div></div></div>';
+      return '<div class="it"><div class="it-main"><div class="it-name">'+esc(i.label)+'<span class="sub">'+(i.extra ? '' : 'Tem que ter '+i.qty+' · ')+st+'</span></div><div class="it-r">'+(ro ? '<span class="price">'+i.rec+'</span>' : remStep("data-cq", i.sku, i.rec))+'</div></div></div>';
     }).join("")+
       '<div class="between" style="padding-top:12px"><span class="lbl">Contei</span><span class="big" style="font-size:34px">'+remGot(r)+' de '+remPcs(r)+'</span></div>';
   }
@@ -2389,6 +2535,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var L=[], tot=0, done=r.st==="conferida";
     L.push(remNo(r).toUpperCase()+" · "+remDir(r));
     L.push("Enviou: "+r.by+" · "+fdt(r.at));
+    if(r.st==="cancelada") L.push("CANCELADA por "+(r.cancBy||"")+" · "+fdt(r.cancAt||r.at));
     if(done) L.push("Conferiu: "+r.confBy+" · "+fdt(r.confAt));
     L.push("");
     r.items.forEach(function(i){
@@ -2418,7 +2565,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(R.mode==="conf" && (r.st!=="caminho" || !canRec(u, r))) R.mode="ver";
     if(R.mode==="nova" && !snd) R.mode="home";
     var only = !!u && u.papel==="envio" && R.mode==="home";
-    h+='<div class="between">'+(only ? '<span></span>' : '<button type="button" class="alt-link" data-rm="'+(R.mode==="home" ? "exit" : "home")+'">Voltar</button>')+'<span class="pill off">Teste</span></div>';
+    h+='<div class="between">'+(only ? '<span></span>' : '<button type="button" class="alt-link" data-rm="'+(R.mode==="home" ? "exit" : "home")+'">Voltar</button>')+(/^cad/.test(R.mode) ? '<span class="pill warn">Teste · ainda não vai para o Bling</span>' : '<span></span>')+'</div>';
     var list=function(title, arr, empty, pill){ return '<div class="card"><div class="between"><h2>'+title+'</h2>'+(pill||'')+'</div><div>'+(arr.length ? arr.map(remLine).join("") : '<p class="none">'+empty+'</p>')+'</div></div>'; };
     if(R.mode==="home"){
       var way=remWay().sort(function(a,b){ return b.at-a.at; }), done=remAll().filter(function(x){ return x.st==="conferida"; }).sort(function(a,b){ return b.confAt-a.confAt; }).slice(0,20);
@@ -2452,41 +2599,47 @@ a.btn{display:block;text-align:center;text-decoration:none}
         '<button type="button" class="btn pri" data-rm="send">Enviar</button></div>';
     }
     if(R.mode==="conf"){
+      var lock=remLock(r);
       h+='<div class="card"><div class="between"><h2>'+remNo(r)+'</h2><span class="pill ink">'+remDir(r)+'</span></div>'+
         '<div class="box"><div class="between"><span class="lbl">Tem que chegar</span><span class="big" style="font-size:34px">'+plural(remPcs(r),"peça","peças")+'</span></div></div>'+
-        '<input class="search" id="rem-bip" type="text" autocomplete="off" placeholder="Bipe a peça" aria-label="Bipe a peça que chegou">'+
-        '<p class="err" id="rem-err" role="alert" hidden></p><div id="rem-conf">'+remConfHTML(r)+'</div>'+
-        (R.ask ? '<div class="box warn"><p class="t">Contei '+remGot(r)+' de '+remPcs(r)+'. Fechar assim mesmo?</p><div class="btns"><button type="button" class="sm go" data-rm="done2">Fechar</button><button type="button" class="sm" data-rm="noask">Voltar</button></div></div>' : '<button type="button" class="btn pri" data-rm="done">Terminei de conferir</button>')+'</div>';
+        (lock ? '<div class="box warn"><p class="t">'+esc(r.cby||"Outra pessoa")+' está conferindo esta remessa em outro aparelho.</p><div class="btns"><button type="button" class="sm go" data-rm="take">Conferir aqui</button></div></div>'
+              : '<input class="search" id="rem-bip" type="text" autocomplete="off" placeholder="Bipe a peça" aria-label="Bipe a peça que chegou">')+
+        '<p class="err" id="rem-err" role="alert" hidden></p><div id="rem-conf">'+remConfHTML(r, lock)+'</div>'+
+        (lock ? '' : R.ask ? '<div class="box warn"><p class="t">Contei '+remGot(r)+' de '+remPcs(r)+'. Fechar assim mesmo?</p><div class="btns"><button type="button" class="sm go" data-rm="done2">Fechar</button><button type="button" class="sm" data-rm="noask">Voltar</button></div></div>' : '<button type="button" class="btn pri" data-rm="done">Terminei de conferir</button>')+'</div>';
     }
     if(R.mode==="ver"){
-      var cf=r.st==="conferida", tot=r.items.reduce(function(a,i){ return r2(a+(i.price||0)*i.qty); },0);
+      var cf=r.st==="conferida", canc=r.st==="caminho" && remGot(r)===0 && (back || side===remFrom(r));
       if(R.just) h+='<p class="verdict ok" role="status">Conferência fechada. Copie o relatório e mande no WhatsApp.</p>';
       h+='<div class="card"><div class="between"><h2>'+remNo(r)+'</h2>'+remStPill(r)+'</div>'+
-        '<p class="sub">'+remDir(r)+'<br>Enviou '+esc(r.by)+' · '+fdt(r.at)+(cf ? '<br>Conferiu '+esc(r.confBy)+' · '+fdt(r.confAt) : '')+'</p>'+
+        '<p class="sub">'+remDir(r)+'<br>Enviou '+esc(r.by)+' · '+fdt(r.at)+(cf ? '<br>Conferiu '+esc(r.confBy)+' · '+fdt(r.confAt) : '')+(r.st==="cancelada" ? '<br>Cancelou '+esc(r.cancBy||"")+' · '+fdt(r.cancAt||r.at) : '')+'</p>'+
         '<div>'+r.items.map(function(i){
           return '<div class="it"><div class="it-main"><div class="it-name">'+esc(i.label)+'<span class="sub">'+(cf ? 'Enviou '+i.qty+' · Chegou '+i.rec+(i.res ? ' · '+esc(i.res) : '') : brl(i.price||0)+' cada')+'</span></div><div class="it-r">'+(cf ? remPill(i) : '<span class="price">× '+i.qty+'</span>')+'</div></div></div>';
         }).join("")+'</div>'+
         '<div class="between"><span class="lbl">Total</span><span><b>'+plural(remPcs(r),"peça","peças")+'</b></span></div>'+
         (r.st==="caminho" && canRec(u, r) ? '<button type="button" class="btn pri" data-conf="'+esc(r.id)+'">Conferir</button>' : '')+
         '<button type="button" class="btn sec" data-rm="copy">Copiar relatório</button>'+
+        (canc ? (R.ask ? '<div class="box warn"><p class="t">Cancelar esta remessa? Ela some da lista de quem ia receber.</p><div class="btns"><button type="button" class="sm danger" data-rm="canc2">Cancelar remessa</button><button type="button" class="sm" data-rm="noask">Voltar</button></div></div>' : '<button type="button" class="alt-link" data-rm="canc" style="justify-self:center">Cancelar esta remessa</button>') : '')+
         '<pre id="rem-rep" hidden style="white-space:pre-wrap;font:inherit;font-size:14px;margin:0;user-select:all">'+esc(remReport(r))+'</pre></div>';
     }
     $("v-rem").innerHTML=h;
     var fine=false; try{ fine=window.matchMedia("(pointer:fine)").matches; }catch(e){}
     if(fine){ var f=$("rem-q") || $("rem-bip"); if(f) f.focus(); }
   }
-  function goRem(mode, id){ UI.rm={mode:mode||"home", id:id||null, draft:[], ask:false, to:"loja"}; go("rem"); }
+  function goRem(mode, id){ UI.rm={mode:mode||"home", id:id||null, draft:[], ask:false, to:"loja"}; if(mode==="conf") pullMaybe(); go("rem"); }
   function remErr(m){ var e=$("rem-err"); if(!e) return; e.textContent=m||""; e.hidden=!m; }
   function remCount(sku, n){
     var r=remBy(UI.rm.id); if(!r || r.st!=="caminho") return;
+    if(remLock(r)){ renderRem(); return; }
     var it=r.items.filter(function(x){ return x.sku===sku; })[0];
     if(!it){ var p=bySku(sku); if(!p || n<0){ remErr("Não achei essa peça."); return; } it={sku:p.sku, label:p.label, qty:0, rec:0, extra:true, price:p.preco||0}; r.items.push(it); }
     it.rec=Math.max(0, it.rec+n);
     if(it.extra && it.rec===0) r.items=r.items.filter(function(x){ return x!==it; });
+    r.cdev=DEV; r.cby=UI.user.nome; r.cAt=Date.now();
     UI.rm.ask=false; save("rem-"+r.id); remErr(""); $("rem-conf").innerHTML=remConfHTML(r);
   }
   function remFinish(){
     var r=remBy(UI.rm.id); if(!r || r.st!=="caminho" || !canRec(UI.user, r)) return;
+    if(remLock(r)){ renderRem(); return; }
     r.st="conferida"; r.confBy=UI.user.nome; r.confAt=Date.now(); save("rem-"+r.id); UI.rm.mode="ver"; UI.rm.ask=false; UI.rm.just=true; renderRem(); window.scrollTo(0,0);
   }
   $("v-rem").addEventListener("click", function(e){
@@ -2501,13 +2654,19 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(k==="send"){
         if(!canSend(u)) return;
         if(!R.draft.length){ remErr("Ponha pelo menos uma peça."); return; }
-        var mx=0; remAll().forEach(function(x){ if(x.n>mx) mx=x.n; });
-        var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:mx+1, st:"caminho", to:(R.to==="site" ? "site" : "loja"), by:u.nome, at:Date.now(), items:R.draft.map(function(i){ return {sku:i.sku, label:i.label, qty:i.qty, rec:0, price:i.price||0}; })};
+        var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:remNextN(R.to==="site" ? "site" : "loja"), st:"caminho", to:(R.to==="site" ? "site" : "loja"), by:u.nome, at:Date.now(), items:R.draft.map(function(i){ return {sku:i.sku, label:i.label, qty:i.qty, rec:0, price:i.price||0}; })};
         DB.rem[r.id]=r; save("rem-"+r.id); goRem("ver", r.id); return;
       }
       if(k==="done"){ var rr=remBy(R.id); if(rr && remGot(rr)!==remPcs(rr)){ R.ask=true; renderRem(); } else remFinish(); return; }
       if(k==="done2"){ remFinish(); return; }
       if(k==="noask"){ R.ask=false; renderRem(); return; }
+      if(k==="take"){ var tr=remBy(R.id); if(tr && tr.st==="caminho" && canRec(u, tr)){ if(!DEV) devInit(); tr.cdev=DEV; tr.cby=u.nome; tr.cAt=Date.now(); save("rem-"+tr.id); renderRem(); } return; }
+      if(k==="canc"){ R.ask=true; renderRem(); return; }
+      if(k==="canc2"){
+        var xr=remBy(R.id); R.ask=false;
+        if(xr && xr.st==="caminho" && remGot(xr)===0 && (isBack(u) || remSide(u)===remFrom(xr))){ xr.st="cancelada"; xr.cancBy=u.nome; xr.cancAt=Date.now(); save("rem-"+xr.id); }
+        renderRem(); return;
+      }
       if(k==="copy"){
         var cr=remBy(R.id); if(!cr) return; var txt=remReport(cr);
         var okc=function(){ b.textContent="Relatório copiado"; setTimeout(function(){ b.textContent="Copiar relatório"; }, 1800); };
@@ -2573,7 +2732,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   // Chegou dado novo de outro aparelho: redesenha sem atrapalhar quem está digitando.
   function refresh(){
-    var a=document.activeElement;
+    var a=document.activeElement, u0=UI.user;
+    // o caixa deste computador foi fechado de outro aparelho (retaguarda): sai da tela de venda na hora
+    if(u0 && !isBack(u0) && u0.papel!=="envio" && !curCx() && ["sell","done","day","cash"].indexOf(UI.view)>=0){ rerender(); return; }
     if(a && (a.tagName==="INPUT" || a.tagName==="SELECT" || a.tagName==="TEXTAREA")){ UI.stale=true; return; }
     rerender();
   }
@@ -2619,7 +2780,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   setInterval(verCheck, 300000); setTimeout(verCheck, 4000);
   try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
-  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, hm:function(){ return HM; }, cat:function(){ return CAT; }};
+  window.__pdv = {db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, lsfail:function(){ return LSFAIL; }, hw:function(){ return HW; }, dev:function(){ return DEV; }, histAdopt:histAdopt, hm:function(){ return HM; }, cat:function(){ return CAT; }};
   route();
   connect();
 })();
