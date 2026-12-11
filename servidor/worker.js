@@ -125,6 +125,13 @@ async function api(env, ctx, m, e, c){
     const [p, s] = await Promise.all([bling(env, "get", "produtos?criterio=5&idsProdutos[]=" + e), bling(env, "get", "estoques/saldos?idsProdutos[]=" + e)]);
     return out(p.status, { p: parse(p.text), ss: s.status, s: parse(s.text) });
   }
+  if(m === "cat"){   // catálogo: uma página de 100 produtos do Bling, só o necessário (código, nome, preço, situação, formato, id)
+    const pg = parseInt(e, 10); if(!(pg >= 1 && pg <= 2000)) return null;
+    const r = await bling(env, "get", "produtos?pagina=" + pg + "&limite=100&criterio=1");
+    if(r.status !== 200) return out(r.status, parse(r.text));
+    const L = (parse(r.text) || {}).data || [];
+    return out(200, { d: L.map(x => [String(x.codigo || ""), String(x.nome || ""), +x.preco || 0, x.situacao || "", x.formato || "", x.id || 0]) });
+  }
   if(m === "get"){
     if(!READ.test(e)) return null;
     const r = await bling(env, "get", e);
