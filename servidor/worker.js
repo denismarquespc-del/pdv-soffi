@@ -125,6 +125,11 @@ async function api(env, ctx, m, e, c){
     const [p, s] = await Promise.all([bling(env, "get", "produtos?criterio=5&idsProdutos[]=" + e), bling(env, "get", "estoques/saldos?idsProdutos[]=" + e)]);
     return out(p.status, { p: parse(p.text), ss: s.status, s: parse(s.text) });
   }
+  if(m === "ligar"){   // religar ao Bling (por exemplo depois de dar uma permissão nova): devolve o endereço de autorização, sem chave no endereço
+    const st = crypto.randomUUID().replace(/-/g, "");
+    await kvPut(env, "state", { st, t: Date.now() });
+    return out(200, { url: OAUTH + "authorize?response_type=code&client_id=" + encodeURIComponent(env.BLING_ID) + "&state=" + st });
+  }
   if(m === "mv"){   // movimento de estoque com chave: se chegar duas vezes (internet caiu, energia caiu), o Bling recebe uma vez só
     if(!/^[A-Za-z0-9|#_-]{5,140}$/.test(e) || !MOVE.test(c || "")) return null;
     const key = "mv:" + e, cur = await kvGet(env, key);
