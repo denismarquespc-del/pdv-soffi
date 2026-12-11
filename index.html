@@ -701,7 +701,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var PONTE_ENC = {"s":"o7OJtQq6Xh7P+jHNXzrO/g==","iv":"VfEHM4sZ7WEaezKf","ct":"9gYB+XIo0+LPthHTZwJjuA2GpCeGHXkJB9vgO6gN671hr2ZMiHlCCCDE3YKor1a8wd5bIwLYCcndQvkMjcUWwPCaQRpta9Wmjc+HYzKOw+wEqAQH8Pdln7AA9xoV74ydSG+0BWwAMtFkHCYtwV67LA+hFHwM2pyODlBxgzjLbAbq","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "10/12 11:05";   // preenchido na montagem
+  var VERSION = "11/12 15:39";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -837,7 +837,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
     }).then(function(){ SY.fl=false; setSync("on"); flush(); }, function(){ SY.q[k]=1; SY.fl=false; setTimeout(flush, 20000); });
   }
   // Vales: o servidor é quem junta as listas. Aqui só fica o que este computador mexeu e o servidor ainda não tem (r mais alto).
+  // Corte de 11/12/2026 15:50: tudo da loja feito antes (caixas, vendas, remessas, vales, cadastros de teste) some de todos os aparelhos.
+  var CORTE = Date.UTC(2026,11,11,18,50);
+  function wipeAt(){ return Math.max((DB.meta && DB.meta.wipedAt) || 0, CORTE); }
   function mergeVales(rem){
+    if((rem.w||0)<CORTE) rem={list:[], w:CORTE};
     var wl=DB.vales.w||0, wr=rem.w||0;
     if(wr>wl){ DB.vales={list:rem.list||[], w:wr, u:DB.vales.u}; lsSet("vales", DB.vales); return true; }
     if(wr<wl){ save("vales"); return false; }
@@ -855,7 +859,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     SY.busy=true; SY.at=Date.now();
     return bcall("docs", SY.since+"|"+DEV+"|"+(Date.now()-CX_PULL)).then(function(r){
       SY.busy=false; var R=r.resposta; if(r.status!==200 || !R || !R.docs) return;
-      var ch=false, wp=(DB.meta && DB.meta.wipedAt) || 0;
+      var ch=false, wp=wipeAt();
       R.docs.forEach(function(d){
         if(d.u>SY.since) SY.since=d.u;
         if(!isDocKey(d.k) || d.k==="cfg" || !d.v) return;
@@ -878,7 +882,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function save(k){ var o=getDoc(k); if(!o) return; o.u=Math.max(Date.now(), (o.u||0)+1); lsSet(k,o); push(k); }   // a data nunca anda para trás, mesmo se o relógio do computador mudar
   function saveNow(k){ save(k); clearTimeout(SY.t); flush(); }   // venda fechada: sobe para a nuvem na hora
   function applyWipe(){   // testes apagados: caixas, remessas, cadastros e resumos de antes somem de todos os aparelhos
-    var w=(DB.meta && DB.meta.wipedAt) || 0; if(!w) return;
+    var w=wipeAt();
+    if((DB.vales.w||0)<CORTE){ DB.vales={list:[], w:CORTE, u:DB.vales.u}; save("vales"); }
     Object.keys(DB.cx).forEach(function(id){ if((DB.cx[id].u||0)<w){ delete DB.cx[id]; lsDel("cx-"+id); } });
     Object.keys(DB.rem).forEach(function(id){ if((DB.rem[id].u||0)<w){ delete DB.rem[id]; lsDel("rem-"+id); } });
     var ch=false; Object.keys(DB.prod).forEach(function(id){ if((DB.prod[id].u||0)<w){ delete DB.prod[id]; lsDel("prod-"+id); ch=true; } });
@@ -1097,7 +1102,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     Object.keys(DB.hist).forEach(function(key){ if(ms.indexOf(key.slice(0,7))>=0) out["hist-"+key]=DB.hist[key]; });
     return Object.keys(out).map(function(k){ return out[k]; });
   }
-  function histOk(H, X){ var w=(DB.meta && DB.meta.wipedAt) || 0; return !(w && H.dev!=="bling" && X && X.h && X.h.at<w); }   // resumo de teste apagado não conta
+  function histOk(H, X){ var w=wipeAt(); return !(w && H.dev!=="bling" && X && X.h && X.h.at<w); }   // resumo de teste apagado não conta
   function histHeads(){   // caixas fechados que já não estão inteiros neste aparelho
     var out={}, now=Date.now();
     histDocs(now-62*DAY, now).forEach(function(H){ Object.keys(H.cx||{}).forEach(function(id){ if(!DB.cx[id] && H.cx[id].h && histOk(H, H.cx[id])) out[id]=H.cx[id].h; }); });
@@ -1110,7 +1115,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   // Antes de gravar o resumo do mês, junta com o que o servidor já tem deste aparelho: nunca grava por cima com menos.
   function histPush(key){
-    var w=(DB.meta && DB.meta.wipedAt) || 0;
+    var w=wipeAt();
     bcall("pre", "hist-"+key.slice(0,7)+"-").then(function(r){
       var H=DB.hist[key]; if(r.status!==200 || !H) return;
       ((r.resposta && r.resposta.docs) || []).forEach(function(x){
