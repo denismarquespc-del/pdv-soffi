@@ -8,9 +8,9 @@ const KEY_SHA = "95008695775c0e6ff53bc0d14953e3001bb15c4bda70eca52e443fdf9de9948
 const API = "https://api.bling.com.br/Api/v3/";
 const OAUTH = "https://www.bling.com.br/Api/v3/oauth/";
 const READ = /^(produtos\?|produtos\/\d+$|estoques\/saldos\?|pedidos\/vendas\?|pedidos\/vendas\/\d+$|vendedores\?|formas-pagamentos\?)/;
-const WRITE = /^(post pedidos\/vendas|post pedidos\/vendas\/\d+\/lancar-estoque\/14888864311|post pedidos\/vendas\/\d+\/estornar-estoque|patch pedidos\/vendas\/\d+\/situacoes\/\d+)$/;
-const MOVE = /^\{"produto":\{"id":\d+\},"deposito":\{"id":14888864311\},"operacao":"[ES]","quantidade":[1-5],"observacoes":"PDV[^"\\]{0,200}"\}$/;
-const DOCKEY = /^(meta|vales|site|cx-[A-Za-z0-9_-]{1,60}|rem-[A-Za-z0-9_-]{1,60}|prod-[A-Za-z0-9_-]{1,60}|hist-\d{4}-\d{2}-[A-Za-z0-9]{1,40})$/;
+const WRITE = /^(post produtos|patch produtos\/\d+|post pedidos\/vendas|post pedidos\/vendas\/\d+\/lancar-estoque\/14888864311|post pedidos\/vendas\/\d+\/estornar-estoque|patch pedidos\/vendas\/\d+\/situacoes\/\d+)$/;
+const MOVE = /^\{"produto":\{"id":\d+\},"deposito":\{"id":(14888864311|14888865345|14889291672)\},"operacao":"[ES]","quantidade":[1-9]\d{0,2},"observacoes":"PDV[^"\\]{0,200}"\}$/;
+const DOCKEY = /^(meta|vales|site|cx-[A-Za-z0-9_-]{1,60}|rem-[A-Za-z0-9_-]{1,60}|prod-[A-Za-z0-9_-]{1,60}|mv-[A-Za-z0-9_-]{1,60}|hist-\d{4}-\d{2}-[A-Za-z0-9]{1,40})$/;
 
 let ready = false;
 async function init(env){
@@ -124,6 +124,25 @@ async function api(env, ctx, m, e, c){
     if(!/^\d{5,20}$/.test(e)) return null;
     const [p, s] = await Promise.all([bling(env, "get", "produtos?criterio=5&idsProdutos[]=" + e), bling(env, "get", "estoques/saldos?idsProdutos[]=" + e)]);
     return out(p.status, { p: parse(p.text), ss: s.status, s: parse(s.text) });
+  }
+  if(m === "mv"){   // movimento de estoque com chave: se chegar duas vezes (internet caiu, energia caiu), o Bling recebe uma vez só
+    if(!/^[A-Za-z0-9|#_-]{5,140}$/.test(e) || !MOVE.test(c || "")) return null;
+    const key = "mv:" + e, cur = await kvGet(env, key);
+    if(cur && cur.st === "ok") return out(200, { ja: true });
+    if(cur && cur.st === "go"){
+      if(Date.now() - cur.t < 60000) return out(409, { error: { description: "Ainda lançando, tenta de novo já já" } });
+      return out(409, { duvida: true, error: { description: "O servidor caiu no meio deste lançamento" } });
+    }
+    const tk = crypto.randomUUID();
+    await kvPut(env, key, { st: "go", t: Date.now(), tk });
+    const mine = await kvGet(env, key);
+    if(!mine || mine.tk !== tk) return out(409, { error: { description: "Ainda lançando, tenta de novo já já" } });   // dois pedidos iguais ao mesmo tempo: só um passa
+    // continua mesmo se o aparelho desligar no meio: o resultado fica anotado
+    const job = (async () => { const x = await bling(env, "post", "estoques", c); await kvPut(env, key, x.status < 400 ? { st: "ok", t: Date.now() } : { st: "no", t: Date.now(), s: x.status }); return x; })();
+    ctx.waitUntil(job.catch(() => {}));
+    const r = await job;
+    ctx.waitUntil(logIt(env, m, e, r.status, r.text, c));
+    return out(r.status, parse(r.text));
   }
   if(m === "cat"){   // catálogo: uma página de 100 produtos do Bling, só o necessário (código, nome, preço, situação, formato, id)
     const pg = parseInt(e, 10); if(!(pg >= 1 && pg <= 2000)) return null;
