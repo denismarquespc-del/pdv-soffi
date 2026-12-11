@@ -310,9 +310,16 @@ a.btn{display:block;text-align:center;text-decoration:none}
   <section class="narrow" id="v-open" aria-label="Abrir caixa" hidden>
     <div class="card">
       <div class="between"><h2>Abrir caixa</h2><span class="pill off">Fechado</span></div>
+      <div class="between" id="open-fix" hidden><span class="big" style="font-size:26px" id="open-fix-t">Caixa 1</span><button type="button" class="alt-link" id="open-fix-ch">Trocar</button></div>
+      <p class="lbl" id="open-gav-t" hidden>Qual caixa é este computador?</p>
       <div class="mode" id="open-gav" role="group" aria-label="Qual caixa">
         <button type="button" data-g="1" aria-pressed="true">Caixa 1</button>
         <button type="button" data-g="2" aria-pressed="false">Caixa 2</button>
+      </div>
+      <div class="box warn" id="open-fix-box" hidden>
+        <p class="t" id="open-fix-q">Trocar o caixa deste computador?</p>
+        <input class="field" id="open-fix-pw" type="password" inputmode="numeric" autocomplete="off" placeholder="Senha da Dai ou da Retaguarda" aria-label="Senha da Dai ou da Retaguarda">
+        <div class="btns"><button class="sm go" id="open-fix-ok" type="button">Confirmar</button><button class="sm" id="open-fix-no" type="button">Voltar</button></div>
       </div>
       <div class="box" id="open-last"></div>
       <div class="group" id="open-first">
@@ -693,7 +700,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var LOGO = document.querySelector(".brand img").src;
   // Padrões de teste. Os logins e as vendedoras de verdade ficam no banco (pdv/cfg) e quem muda é o Claude, a pedido do Denis.
   var DEF_SELLERS = ["Shirley", "Ana Júlia", "Talita", "Geovana Regina", "Isabella", "Milena", "Emili", "Geovana Aguiar", "Rebeca", "Dayanne", "Juliana", "Manuela", "Nayara"];
-  var DEF_USERS = [{"id":"kamilla","nome":"Kamilla","papel":"caixa","h":"1v74v2g4zuy"},{"id":"dai","nome":"Dai","papel":"caixa","libera":true,"h":"8igercnot"},{"id":"luana","nome":"Luana","papel":"caixa","h":"wtb01b90y5"},{"id":"thalyta","nome":"E-commerce","papel":"envio","h":"2hovypczd4"},{"id":"retaguarda","nome":"Retaguarda","papel":"denis","h":"2a03j0tk3ok"}];
+  var DEF_USERS = [{"id":"kamilla","nome":"Kamilla","papel":"caixa","h":"1v74v2g4zuy"},{"id":"dai","nome":"Dai","papel":"caixa","libera":true,"h":"8igercnot"},{"id":"luana","nome":"Caixa","papel":"caixa","h":"wtb01b90y5"},{"id":"thalyta","nome":"E-commerce","papel":"envio","h":"2hovypczd4"},{"id":"retaguarda","nome":"Retaguarda","papel":"denis","h":"2a03j0tk3ok"}];
   /* ---------- Bling ---------- */
   var LOJA = 14888864311, CANAL = 205959504, CONSUMIDOR = 17976017943, CATEG = 14726238448, SIT_OK = 9, SIT_CANC = 12;
   var VEND = {"Shirley":15596864536,"Kamilla":15596864537,"Ana Júlia":15596864538,"Talita":15596864539,"Rebeca":15596864540,"Geovana Regina":15596864541,"Isabella":15596864543,"Dayanne":15596864544,"Milena":15596864546,"Emili":15596918803,"Geovana Aguiar":15596923650,"Juliana":15597005402,"Manuela":15597005403,"Nayara":15597005404};
@@ -701,7 +708,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var PONTE_ENC = {"s":"o7OJtQq6Xh7P+jHNXzrO/g==","iv":"VfEHM4sZ7WEaezKf","ct":"9gYB+XIo0+LPthHTZwJjuA2GpCeGHXkJB9vgO6gN671hr2ZMiHlCCCDE3YKor1a8wd5bIwLYCcndQvkMjcUWwPCaQRpta9Wmjc+HYzKOw+wEqAQH8Pdln7AA9xoV74ydSG+0BWwAMtFkHCYtwV67LA+hFHwM2pyODlBxgzjLbAbq","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "11/12 17:05";   // preenchido na montagem
+  var VERSION = "11/12 17:48";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -925,7 +932,19 @@ a.btn{display:block;text-align:center;text-decoration:none}
   // A loja tem duas gavetas: Caixa 1 e Caixa 2. Cada uma abre com o que ficou no seu último fechamento, seja de quem for.
   function gavOf(k){ return k.gav||1; }
   function cxName(k){ return "Caixa "+gavOf(k); }
-  function gavNow(){ if(!UI.gav){ var g=+lsGet("gav"); UI.gav = g===2 ? 2 : 1; } return UI.gav; }
+  // Cada computador é sempre o mesmo caixa (Caixa 1 ou Caixa 2): fica gravado nele e no servidor, e só troca com a senha da Dai ou da Retaguarda.
+  function gavFix(){ var g=+lsGet("gavfix"); return g===1 || g===2 ? g : 0; }
+  function gavOwner(g){ var m=DB.meta && DB.meta.gav; return m && m[g] ? m[g] : null; }   // {dev, at}
+  function gavClaim(g){
+    if(!DEV) devInit(); lsSet("gavfix", g); lsSet("gav", g); UI.gav=g; UI.gavClaim={g:g, at:Date.now()};
+    var put=function(){   // grava no servidor junto com o resto do "meta" mais novo (não apaga nada de lá)
+      if(!DB.meta) DB.meta={wipedAt:0}; if(!DB.meta.gav) DB.meta.gav={};
+      var o=g===1 ? 2 : 1; if(DB.meta.gav[o] && DB.meta.gav[o].dev===DEV) delete DB.meta.gav[o];
+      DB.meta.gav[g]={dev:DEV, at:Date.now()}; save("meta"); clearTimeout(SY.t); flush();
+    };
+    if(ponte()){ SY.busy=false; pull().then(put, put); } else put();
+  }
+  function gavNow(){ var f=gavFix(); if(f){ UI.gav=f; return f; } if(!UI.gav){ var g=+lsGet("gav"); UI.gav = g===2 ? 2 : 1; } return UI.gav; }
   function openBy(g){ return allCx().filter(function(c){ return c.status==="aberto" && gavOf(c)===g; })[0] || null; }
   function lastClosed(g){
     var l=allCx().filter(function(c){ return c.status==="fechado" && c.closed && gavOf(c)===g; }).sort(function(a,b){ return b.closed.at-a.closed.at; })[0] || null;
@@ -1856,7 +1875,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
       else { st.className="verdict ok"; st.textContent="Pagamento completo"; }
     }
   }
-  function renderSell(){ cartBack(); renderOut(); renderBack(); renderSum(); renderSellers(); renderVales(); renderPays(); cartKeep(); }
+  function gavClash(){ var k=curCx(); if(!k) return null; return allCx().filter(function(c){ return c!==k && c.status==="aberto" && gavOf(c)===gavOf(k) && c.openAt<k.openAt; })[0] || null; }
+  function renderSell(){ var cl=gavClash(); if(cl && (!UI.clashAt || Date.now()-UI.clashAt>60000)){ UI.clashAt=Date.now(); setTimeout(function(){ showErr("Atenção: o "+cxName(cl)+" também está aberto em outro computador ("+cl.userNome+"). Feche este caixa e avise a Dai."); }, 60); }
+    cartBack(); renderOut(); renderBack(); renderSum(); renderSellers(); renderVales(); renderPays(); cartKeep(); }
   // Venda que está na tela fica guardada no computador: se a energia cair, as peças e a vendedora voltam ao entrar de novo.
   function cartKeep(){
     var k=curCx(), c=UI.cart; if(!k || !UI.user || !UI.cartBack) return;
@@ -2238,7 +2259,12 @@ a.btn{display:block;text-align:center;text-decoration:none}
 
   function renderOpen(){
     $("open-rem").hidden = !canRec(UI.user);
-    var g=gavNow(), last=lastClosed(g), busy=openBy(g);
+    if(!DEV) devInit();
+    var f0=gavFix(), ow0=f0 && gavOwner(f0), cl=UI.gavClaim && UI.gavClaim.g===f0 && Date.now()-UI.gavClaim.at<30000;
+    if(ow0 && ow0.dev!==DEV && !cl){ lsDel("gavfix"); UI.gav=0; }   // outro computador virou este caixa (com senha): este volta a perguntar
+    var fix=gavFix(), g=gavNow(), last=lastClosed(g), busy=openBy(g);
+    $("open-fix").hidden=!fix; $("open-fix-t").textContent="Caixa "+g; $("open-gav").hidden=!!fix; $("open-gav-t").hidden=!!fix;
+    if(!UI.gavPull || Date.now()-UI.gavPull>15000){ UI.gavPull=Date.now(); pull().then(function(){ if(UI.view==="open") renderOpen(); }, function(){}); }   // dados frescos do outro caixa
     document.querySelectorAll("#open-gav button").forEach(function(b){ b.setAttribute("aria-pressed", String(+b.dataset.g===g)); });
     $("open-last").innerHTML = busy
       ? '<p class="t">Caixa '+g+' já está aberto</p><p class="ln">'+esc(busy.userNome)+' abriu em '+fdt(busy.openAt)+'.</p>'
@@ -2251,19 +2277,44 @@ a.btn{display:block;text-align:center;text-decoration:none}
     $("open-bad").hidden = !last || !!busy || !$("open-bad-box").hidden;
     $("open-err").hidden=true;
   }
-  $("open-gav").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; UI.gav=+b.dataset.g; $("open-bad-box").hidden=true; renderOpen(); });
+  $("open-gav").addEventListener("click", function(e){
+    var b=e.target.closest("button"); if(!b) return; var g=+b.dataset.g, ow=gavOwner(g);
+    if(!DEV) devInit();
+    UI.gav=g; $("open-bad-box").hidden=true;
+    if(ow && ow.dev!==DEV){ UI.gavAsk=g; $("open-fix-q").textContent="O Caixa "+g+" já é de outro computador. Para este computador virar o Caixa "+g+", a Dai ou a Retaguarda digita a senha."; $("open-fix-box").hidden=false; $("open-fix-pw").value=""; $("open-fix-pw").focus(); renderOpen(); return; }
+    gavClaim(g); renderOpen();
+  });
+  $("open-fix-ch").addEventListener("click", function(){ UI.gavAsk="troca"; $("open-fix-q").textContent="Trocar o caixa deste computador? A Dai ou a Retaguarda digita a senha."; $("open-fix-box").hidden=false; $("open-fix-pw").value=""; $("open-fix-pw").focus(); });
+  $("open-fix-no").addEventListener("click", function(){ UI.gavAsk=null; $("open-fix-box").hidden=true; $("open-err").hidden=true; renderOpen(); });
+  function gavFixOk(){
+    var m=liberaBy($("open-fix-pw").value), er=$("open-err");
+    if(!m){ er.textContent="Senha errada."; er.hidden=false; return; }
+    er.hidden=true; $("open-fix-box").hidden=true; $("open-fix-pw").value="";
+    if(UI.gavAsk==="troca"){ lsDel("gavfix"); UI.gav=0; }
+    else if(UI.gavAsk===1 || UI.gavAsk===2) gavClaim(UI.gavAsk);
+    UI.gavAsk=null; renderOpen();
+  }
+  $("open-fix-ok").addEventListener("click", gavFixOk);
+  $("open-fix-pw").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); gavFixOk(); } });
   $("open-cancel").addEventListener("click", function(){ $("logout").click(); });
   $("open-v").addEventListener("input", function(){ $("open-err").hidden=true; });
   function openCx(note){
-    var g=gavNow(), last=lastClosed(g), v=last ? last.closed.leave : money($("open-v").value), er=$("open-err");
+    var er=$("open-err");
     if(curCx()){ route(); return; }
+    if(!gavFix()){ er.textContent="Escolha qual caixa é este computador: Caixa 1 ou Caixa 2."; er.hidden=false; return; }
+    if(!UI.openFresh && ponte()){   // antes de abrir, puxa do servidor o último fechamento e se o outro computador já abriu este caixa
+      UI.openFresh=true; $("open-ok").disabled=true;
+      var done=false, go2=function(){ if(done) return; done=true; $("open-ok").disabled=false; if(UI.view==="open"){ renderOpen(); openCx(note); } UI.openFresh=false; };
+      SY.busy=false; pull().then(go2, go2); setTimeout(go2, 5000); return;
+    }
+    var g=gavNow(), last=lastClosed(g), v=last ? last.closed.leave : money($("open-v").value);
     if(openBy(g)){ renderOpen(); return; }
     if(v===null || (!last && $("open-v").value.trim()==="")){ er.textContent="Conte o dinheiro da gaveta e digite o valor."; er.hidden=false; return; }
     var id="c"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);
     if(!DEV) devInit();
     DB.cx[id]={id:id, dev:DEV, n:nextCxN(), gav:g, user:UI.user.id, userNome:UI.user.nome, status:"aberto", openAt:Date.now(), float:v,
                expFloat:last ? last.closed.leave : null, openNote:note||null, sales:[], moves:[], counted:{}, tries:[], closed:null};
-    save("cx-"+id); lsSet("gav", g);
+    saveNow("cx-"+id); lsSet("gav", g);
     $("open-v").value=""; $("open-bad-v").value=""; $("open-bad-box").hidden=true; $("leave").value=""; UI.cashErr=null; UI.cashFail=null; UI.cart=newCart();
     go("sell");
   }
