@@ -701,7 +701,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var PONTE_ENC = {"s":"o7OJtQq6Xh7P+jHNXzrO/g==","iv":"VfEHM4sZ7WEaezKf","ct":"9gYB+XIo0+LPthHTZwJjuA2GpCeGHXkJB9vgO6gN671hr2ZMiHlCCCDE3YKor1a8wd5bIwLYCcndQvkMjcUWwPCaQRpta9Wmjc+HYzKOw+wEqAQH8Pdln7AA9xoV74ydSG+0BWwAMtFkHCYtwV67LA+hFHwM2pyODlBxgzjLbAbq","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "11/12 15:39";   // preenchido na montagem
+  var VERSION = "11/12 15:57";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -908,7 +908,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     Object.keys(DB.hist).forEach(function(id){ if(DB.hist[id].sv!==DB.hist[id].u) SY.q["hist-"+id]=1; });
     histDocs(Date.now()-40*DAY, Date.now());
     setTimeout(archiveRun, 8000); setInterval(archiveRun, 6*3600000);
-    setTimeout(function(){ catSyncBling(); siteLoad(); }, 5000); setInterval(function(){ catSyncBling(); siteLoad(); }, 120000);
+    setTimeout(function(){ catSyncBling(); siteLoad(); }, 4000+Math.floor(Math.random()*20000)); setInterval(function(){ catSyncBling(); }, 60000); setInterval(siteLoad, 120000);
     var rec=Promise.resolve();
     Object.keys(SY.rec).forEach(function(id){ rec=rec.then(function(){ return recOne(id); }).catch(function(){}); });
     rec.then(pull).then(function(){ flush(); });
@@ -1297,44 +1297,76 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
 
   /* ---------- peças novas: a lista se atualiza sozinha pelo Bling, de hora em hora ---------- */
-  var CAT=lsGet("cat")||{at:0, chk:0, it:{}, q:[]}, CAT_BASE=new Date(2026,10,25).getTime();
+  // Catálogo: TODAS as peças ativas do Bling. Página por página (100 por vez, pelo servidor, só código/nome/preço).
+  // Completo a cada 6 h no computador (20 h no celular); peças novas a cada 5 min (o Bling lista as últimas incluídas primeiro).
+  var CAT=lsGet("cat")||{};
+  if(CAT.v!==2) CAT={v:2, it:{}, full:0, inc:0, n:0};
+  var CS={busy:false, fail:0, prog:0};
+  var CAT_FULL=(function(){ try{ return window.matchMedia("(pointer:fine)").matches ? 6*3600000 : 20*3600000; }catch(e){ return 6*3600000; } })();
   function catParse(d){ var raw=String(d.nome||""); return [clean(raw.replace(/Cor:|Tamanhos?:|;/gi," ")), +d.preco||0, clean(raw.split(/\s-\s|\sCor:|\sTamanhos?:/i)[0])]; }
+  function catRow(d){   // [código, nome, preço, situação, formato, id] → peça vendável ou null
+    var sku=String(d[0]||"").trim(); if(!/^\d{5,14}$/.test(sku) || d[4]==="V") return null;
+    if(d[3]!=="A") return {sku:sku, v:0};
+    var x=catParse({nome:d[1], preco:d[2]}); x.push(+d[5]||0); return {sku:sku, v:x};
+  }
+  function catSave(){ try{ localStorage.setItem("soffi-pdv2:cat", JSON.stringify(CAT)); }catch(e){ try{ localStorage.removeItem("soffi-pdv2:cat"); }catch(x){} } }
+  function pidOf(sku){ return BL.pid[sku] || (CAT.it[sku] && CAT.it[sku][3]) || undefined; }
   function catApply(){
     if(typeof CATALOG==="undefined") return;
-    var ix={}; CATALOG.forEach(function(p, i){ if(ix[p.sku]===undefined) ix[p.sku]=i; });
-    Object.keys(CAT.it||{}).forEach(function(sku){
-      var v=CAT.it[sku], i=ix[sku]; if(!v){ if(i!==undefined) CATALOG[i].off=1; return; }
+    var ix={}, keep=[];
+    if(CAT.full){   // já tem o catálogo completo do Bling: ele manda
+      CATALOG.forEach(function(p){ if(p.novo) keep.push(p); }); CATALOG.length=0;
+    } else CATALOG.forEach(function(p, i){ if(ix[p.sku]===undefined) ix[p.sku]=i; });
+    Object.keys(CAT.it).forEach(function(sku){
+      var v=CAT.it[sku], i=ix[sku]; if(!v) return;
       var p={sku:sku, nome:v[2]||v[0], label:v[0], preco:v[1], k:norm(sku+" "+v[0])};
       if(i!==undefined) CATALOG[i]=p; else { ix[sku]=CATALOG.length; CATALOG.push(p); }
     });
-    for(var j=CATALOG.length-1;j>=0;j--) if(CATALOG[j].off) CATALOG.splice(j,1);
+    keep.forEach(function(p){ CATALOG.push(p); });
     SKU_N=-1;
   }
-  function catSyncBling(){
-    if(!ponte() || catSyncBling.busy) return;
-    var now=Date.now(); if(!CAT.q) CAT.q=[]; if(!CAT.it) CAT.it={};
-    if(now-(CAT.chk||0) < (CAT.q.length ? 110000 : 3600000)) return;
-    catSyncBling.busy=true;
-    var one=function(d){ var sku=String((d && d.codigo)||""); if(!/^\d{5,}$/.test(sku)) return; CAT.it[sku] = d.situacao==="A" ? catParse(d) : 0; if(d.id && d.situacao==="A") setPid(sku, d.id); };
-    var end=function(){ CAT.chk=Date.now(); lsSet("cat", CAT); catApply(); catSyncBling.busy=false; };
-    var det=function(left){
-      if(!left || !CAT.q.length){ end(); return; }
-      var id=CAT.q[0];
-      bcall("get", "produtos/"+id).then(function(r){ var P=r.resposta && r.resposta.data; ((P && P.variacoes) || []).forEach(one); CAT.q.shift(); setTimeout(function(){ det(left-1); }, 400); },
-                                         function(){ end(); });
-    };
-    if(CAT.q.length){ det(40); return; }
-    var since=new Date((CAT.at||CAT_BASE)-2*3600000), stamp=now, ids=[];
-    var f=since.getFullYear()+"-"+p2(since.getMonth()+1)+"-"+p2(since.getDate())+" "+p2(since.getHours())+":"+p2(since.getMinutes())+":00";
-    (function pg(p){
-      bcall("get", "produtos?pagina="+p+"&limite=100&criterio=2&tipo=P&dataAlteracaoInicial="+encodeURIComponent(f)).then(function(r){
-        if(r.status!==200){ CAT.chk=Date.now()-3000000; catSyncBling.busy=false; return; }
-        var L=(r.resposta && r.resposta.data) || [];
-        L.forEach(function(d){ if(d.formato==="V") ids.push(d.id); else if(d.formato==="S") one(d); });
-        if(L.length>=100 && p<40){ setTimeout(function(){ pg(p+1); }, 400); return; }
-        CAT.q=ids; CAT.at=stamp; det(40);
-      }, function(){ CAT.chk=Date.now()-3000000; catSyncBling.busy=false; });
-    })(1);
+  function catPage(pg, tries){
+    return bcall("cat", String(pg)).then(function(r){
+      if(r.status===200 && r.resposta && r.resposta.d) return r.resposta.d;
+      throw new Error("cat "+r.status);
+    }).catch(function(e){
+      if(tries<=0) throw e;
+      return new Promise(function(ok){ setTimeout(ok, 4000); }).then(function(){ return catPage(pg, tries-1); });
+    });
+  }
+  function catHM(t){ var d=new Date(t); return p2(d.getHours())+":"+p2(d.getMinutes()); }
+  function catDone(){ catSave(); catApply(); cadSync(); CS.busy=false; blFoot(); if(UI.view==="rem") try{ renderRem(); }catch(e){} }
+  function catFull(){
+    var seen={}, pg=1; CS.busy=true; CS.prog=0;
+    (function next(){
+      catPage(pg, 5).then(function(L){
+        L.forEach(function(d){ var x=catRow(d); if(x && (x.v || !(x.sku in seen))) seen[x.sku]=x.v; });
+        CS.prog=pg;
+        if(L.length>=100 && pg<1500){ pg++; setTimeout(next, BL.busy ? 2500 : 1000); return; }   // devagar: não atrapalha as vendas indo para o Bling
+        var it={}, n=0; Object.keys(seen).forEach(function(k){ if(seen[k]){ it[k]=seen[k]; n++; } });
+        if(n<200){ CS.busy=false; CS.fail=Date.now(); return; }   // resposta estranha: não troca o catálogo
+        CAT.it=it; CAT.n=n; CAT.full=Date.now(); CAT.inc=Date.now(); catDone();
+      }, function(){ CS.busy=false; CS.fail=Date.now(); });
+    })();
+  }
+  function catInc(){
+    var pg=1; CS.busy=true;
+    (function next(){
+      catPage(pg, 1).then(function(L){
+        var ch=0;
+        L.forEach(function(d){ var x=catRow(d); if(!x) return; var o=CAT.it[x.sku];
+          if(x.v){ if(!o || JSON.stringify(o)!==JSON.stringify(x.v)){ CAT.it[x.sku]=x.v; ch++; } }
+          else if(o){ delete CAT.it[x.sku]; ch++; } });
+        if(ch && L.length>=100 && pg<8){ pg++; setTimeout(next, 1000); return; }
+        CAT.inc=Date.now(); if(ch || pg>1) catDone(); else { catSave(); CS.busy=false; }
+      }, function(){ CAT.inc=Date.now(); CS.busy=false; });
+    })();
+  }
+  function catSyncBling(force){
+    if(!ponte() || CS.busy || DUP) return;
+    var now=Date.now();
+    if(force || (now-(CAT.full||0)>CAT_FULL && now-CS.fail>600000)){ catFull(); return; }
+    if(now-(CAT.inc||0)>300000) catInc();
   }
 
   function rankHTML(A){
@@ -1410,7 +1442,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     return (e.description || e.message || e.type || "erro")+(f ? ": "+f : "");
   }
   function blBody(s){
-    var d=iso(s.ts), itens=s.out.map(function(l){ return {produto:{id:BL.pid[l.sku]}, codigo:l.sku, descricao:l.label, unidade:"UN", quantidade:l.qty, valor:l.price}; });
+    var d=iso(s.ts), itens=s.out.map(function(l){ return {produto:{id:pidOf(l.sku)}, codigo:l.sku, descricao:l.label, unidade:"UN", quantidade:l.qty, valor:l.price}; });
     var out=s.t.out, frete=s.t.frete||0, D=r2(Math.min(out, (s.t.back||0)+(s.t.disc||0))), total=r2(out+frete-D);
     var P=[]; s.pays.forEach(function(p){ var v=p.m==="dinheiro" ? r2(p.v-(s.troco||0)) : p.v; if(v>0) P.push({m:p.m, v:v, parc:p.parc, code:p.code}); });
     // o que foi pago a mais que o pedido (vale-presente comprado junto) não entra no pedido
@@ -1434,11 +1466,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
     return steps;
   }
   function blPids(skus){
-    var need=skus.filter(function(c,i){ return !BL.pid[c] && skus.indexOf(c)===i; });
+    var need=skus.filter(function(c,i){ return !pidOf(c) && skus.indexOf(c)===i; });
     if(!need.length) return Promise.resolve();
     return bcall("get","produtos?"+need.map(function(c){ return "codigos[]="+encodeURIComponent(c); }).join("&")+"&criterio=5").then(function(r){
       ((r.resposta && r.resposta.data) || []).forEach(function(d){ setPid(String(d.codigo), d.id); });
-      var miss=need.filter(function(c){ return !BL.pid[c]; })[0];
+      var miss=need.filter(function(c){ return !pidOf(c); })[0];
       if(miss) throw {bl:"Peça não existe no Bling: cód. "+miss};
     });
   }
@@ -1446,14 +1478,14 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function blFill(s, strict){
     var b=s.bl, q={}; s.out.forEach(function(l){ q[l.sku]=(q[l.sku]||0)+l.qty; });
     var skus=Object.keys(q);
-    return bcall("get","estoques/saldos?"+skus.map(function(c){ return "idsProdutos[]="+BL.pid[c]; }).join("&")).then(function(r){
+    return bcall("get","estoques/saldos?"+skus.map(function(c){ return "idsProdutos[]="+pidOf(c); }).join("&")).then(function(r){
       var fis={}; ((r.resposta && r.resposta.data) || []).forEach(function(x){ var dep=(x.depositos||[]).filter(function(y){ return y.id===LOJA; })[0]; fis[String(x.produto.codigo)]=dep ? Math.max(strict ? Math.min(dep.saldoFisico, dep.saldoVirtual) : dep.saldoFisico, 0) : 0; });
       var chain=Promise.resolve();
       skus.forEach(function(c){
         var falta=q[c]-(fis[c]||0); if(falta<=0) return;
         var l=s.out.filter(function(x){ return x.sku===c; })[0], lib=l.nsBy || null;
         chain=chain.then(function(){
-          return blMove(BL.pid[c], "E", falta, "PDV · "+(lib ? "liberada sem estoque · liberou "+lib : "sem estoque sem liberação")+" · venda nº "+s.n+" · caixa "+s.by)
+          return blMove(pidOf(c), "E", falta, "PDV · "+(lib ? "liberada sem estoque · liberou "+lib : "sem estoque sem liberação")+" · venda nº "+s.n+" · caixa "+s.by)
             .then(function(){ (b.ent=b.ent||[]).push({sku:c, label:l.label, q:falta, lib:lib}); });
         });
       });
@@ -1470,7 +1502,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
         .then(function(){ return bcall("patch","pedidos/vendas/"+b.id+"/situacoes/"+SIT_CANC); })
         .then(function(r){ if(r.status>=400 && !/mesma situa/i.test(blErr(r))) throw {bl:"Cancelar: "+blErr(r)}; b.undoOrd=true; keep(); });
       (b.bk||[]).forEach(function(i){ c=c.then(function(){ if((b.bkUndo=b.bkUndo||[]).indexOf(i)>=0) return; var x=s.back[i];
-        return blPids([x.sku]).then(function(){ return mvOnce(b, "un"+i, "cancelamento da troca: saída da peça cód. "+x.sku, function(){ return blMove(BL.pid[x.sku], "S", 1, "PDV · troca nº "+s.n+" cancelada · peça sai de novo"); }); }).then(function(){ b.bkUndo.push(i); keep(); }); }); });
+        return blPids([x.sku]).then(function(){ return mvOnce(b, "un"+i, "cancelamento da troca: saída da peça cód. "+x.sku, function(){ return blMove(pidOf(x.sku), "S", 1, "PDV · troca nº "+s.n+" cancelada · peça sai de novo"); }); }).then(function(){ b.bkUndo.push(i); keep(); }); }); });
       return c.then(function(){ b.st="cancelada"; }).catch(fail);
     }
     var step=blPids(s.out.map(function(l){ return l.sku; }).concat(backIn.map(function(o){ return o.x.sku; })));
@@ -1511,7 +1543,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     backIn.forEach(function(o){
       step=step.then(function(){
         if((b.bk=b.bk||[]).indexOf(o.i)>=0) return;
-        return mvOnce(b, "bk"+o.i, "troca: entrada da peça cód. "+o.x.sku, function(){ return blMove(BL.pid[o.x.sku], "E", 1, "PDV · troca · venda nº "+s.n+" · peça volta ao estoque · caixa "+s.by); }).then(function(){ b.bk.push(o.i); keep(); });
+        return mvOnce(b, "bk"+o.i, "troca: entrada da peça cód. "+o.x.sku, function(){ return blMove(pidOf(o.x.sku), "E", 1, "PDV · troca · venda nº "+s.n+" · peça volta ao estoque · caixa "+s.by); }).then(function(){ b.bk.push(o.i); keep(); });
       });
     });
     return step.then(function(){
@@ -1549,7 +1581,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(!ponte()){ el.textContent="Bling: este computador ainda não está ligado. · versão "+VERSION; return; }
     var q=blQueue().length, er=0; allCx().forEach(function(k){ k.sales.forEach(function(s){ if(s.bl && s.bl.st==="erro") er++; }); });
     var now=Date.now(); if(!BL.lsAt || now-BL.lsAt>300000){ BL.lsAt=now; BL.lsN=lsSize(); }
-    el.textContent = "Bling: ligado"+(q ? " · "+plural(q,"venda","vendas")+" na fila" : " · tudo enviado")+(er ? " · "+plural(er,"erro","erros") : "")+(navigator.onLine===false ? " · sem internet" : (q && BL.down && Date.now()-BL.down<180000 ? " · Bling sem resposta: as vendas ficam guardadas e vão sozinhas" : ""))+" · versão "+VERSION
+    el.textContent = "Bling: ligado"+(q ? " · "+plural(q,"venda","vendas")+" na fila" : " · tudo enviado")+(er ? " · "+plural(er,"erro","erros") : "")+(navigator.onLine===false ? " · sem internet" : (q && BL.down && Date.now()-BL.down<180000 ? " · Bling sem resposta: as vendas ficam guardadas e vão sozinhas" : ""))+(CS.busy && CS.prog ? " · baixando peças do Bling ("+CS.prog+")" : (CAT.full ? " · "+CAT.n+" peças do Bling, conferido às "+catHM(Math.max(CAT.full, CAT.inc||0)) : ""))+" · versão "+VERSION
       +(LSFAIL ? " · ATENÇÃO: este computador não conseguiu gravar. Avise o Denis agora." : (BL.lsN>3500000 ? " · memória do computador quase cheia: avise o Denis" : ""));
     el.style.color = LSFAIL ? "#b42318" : "";
   }
@@ -1705,7 +1737,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function checkItem(it){
     if(!ponte() || (it.chk && it.chk.st==="wait")) return;
     it.chk={st:"wait"};
-    var sku=it.p.sku, pid=BL.pid[sku];
+    var sku=it.p.sku, pid=pidOf(sku);
     function apply(d, row){
       if(typeof d.preco==="number" && d.preco>0 && d.preco!==it.p.preco){ it.p={sku:it.p.sku, nome:it.p.nome, label:it.p.label, preco:d.preco, k:it.p.k}; UI.cart.pays=[]; }
       var dep=((row && row.depositos)||[]).filter(function(x){ return x.id===LOJA; })[0];
