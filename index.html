@@ -701,7 +701,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   var PONTE_ENC = {"s":"o7OJtQq6Xh7P+jHNXzrO/g==","iv":"VfEHM4sZ7WEaezKf","ct":"9gYB+XIo0+LPthHTZwJjuA2GpCeGHXkJB9vgO6gN671hr2ZMiHlCCCDE3YKor1a8wd5bIwLYCcndQvkMjcUWwPCaQRpta9Wmjc+HYzKOw+wEqAQH8Pdln7AA9xoV74ydSG+0BWwAMtFkHCYtwV67LA+hFHwM2pyODlBxgzjLbAbq","n":310000};   // preenchido na montagem: endereço e chave da ponte, cifrados com o código de ativação
   var BL = {busy:false, day:null, pid:{}};
   var SERVER = "https://pdv-soffi.denismarquespc.workers.dev/";   // servidor do PDV (Cloudflare, gratuito)
-  var VERSION = "11/12 15:57";   // preenchido na montagem
+  var VERSION = "11/12 17:05";   // preenchido na montagem
   var LSFAIL = false, DUP = false;
   var CAN_PRINT = false; try{ CAN_PRINT = window.self===window.top; }catch(e){}
   // Senha: o site publicado guarda só um embaralhado (h). É provisório: a conferência de verdade vai para o servidor.
@@ -761,13 +761,14 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function lsSize(){ var n=0; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); n+=k.length+(localStorage.getItem(k)||"").length; } }catch(e){} return n; }
   function lsDel(k){ try{ localStorage.removeItem(LSP+k); }catch(e){} }
   function lsKeys(){ var out=[]; try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if(k && k.indexOf(LSP)===0) out.push(k.slice(LSP.length)); } }catch(e){} return out; }
-  function isDocKey(k){ return k==="cfg" || k==="meta" || k==="vales" || k==="site" || k.indexOf("rem-")===0 || k.indexOf("prod-")===0 || k.indexOf("hist-")===0 || k.indexOf("cx-")===0; }
-  function getDoc(k){ return k==="cfg" ? DB.cfg : k==="meta" ? DB.meta : k==="vales" ? DB.vales : k==="site" ? DB.site : k.indexOf("rem-")===0 ? DB.rem[k.slice(4)] : k.indexOf("prod-")===0 ? DB.prod[k.slice(5)] : k.indexOf("hist-")===0 ? DB.hist[k.slice(5)] : DB.cx[k.slice(3)]; }
+  function isDocKey(k){ return k==="cfg" || k==="meta" || k==="vales" || k==="site" || k.indexOf("rem-")===0 || k.indexOf("prod-")===0 || k.indexOf("mv-")===0 || k.indexOf("hist-")===0 || k.indexOf("cx-")===0; }
+  function getDoc(k){ return k==="cfg" ? DB.cfg : k==="meta" ? DB.meta : k==="vales" ? DB.vales : k==="site" ? DB.site : k.indexOf("rem-")===0 ? DB.rem[k.slice(4)] : k.indexOf("prod-")===0 ? DB.prod[k.slice(5)] : k.indexOf("mv-")===0 ? MVL[k.slice(3)] : k.indexOf("hist-")===0 ? DB.hist[k.slice(5)] : DB.cx[k.slice(3)]; }
   function putDoc(k,o){
     if(k==="cfg") DB.cfg=o; else if(k==="meta") DB.meta=o; else if(k==="site") DB.site=o;
     else if(k==="vales"){ if(!o.list) o.list=[]; DB.vales=o; }
     else if(k.indexOf("rem-")===0){ if(!o.items) o.items=[]; DB.rem[k.slice(4)]=o; }
     else if(k.indexOf("prod-")===0){ if(!o.sizes) o.sizes=[]; DB.prod[k.slice(5)]=o; cadSync(); }
+    else if(k.indexOf("mv-")===0){ if(!o.e) o.e={}; MVL[k.slice(3)]=o; }
     else if(k.indexOf("hist-")===0){ if(!o.cx) o.cx={}; DB.hist[k.slice(5)]=o; }
     else if(k.indexOf("cx-")===0){ if(!o.sales) o.sales=[]; if(!o.moves) o.moves=[]; if(!o.tries) o.tries=[]; if(!o.counted) o.counted={}; DB.cx[k.slice(3)]=o; }
   }
@@ -874,7 +875,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
         if(!loc || (d.v.u||0)>(loc.u||0)){ d.v.sv=d.v.u; putDoc(d.k, d.v); lsSet(d.k, d.v); ch=true; }   // veio do servidor: já está confirmado
       });
       applyWipe(); setSync("on");
-      if(ch) refresh();
+      if(ch){ refresh(); setTimeout(mvRun, 400); }
       if(R.more) return pull();
     }, function(){ SY.busy=false; });
   }
@@ -1741,7 +1742,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
     function apply(d, row){
       if(typeof d.preco==="number" && d.preco>0 && d.preco!==it.p.preco){ it.p={sku:it.p.sku, nome:it.p.nome, label:it.p.label, preco:d.preco, k:it.p.k}; UI.cart.pays=[]; }
       var dep=((row && row.depositos)||[]).filter(function(x){ return x.id===LOJA; })[0];
-      it.chk={st:"ok", loja:dep ? dep.saldoVirtual : 0}; if(UI.view==="sell") renderSell();
+      var pend=pendQty(sku);
+      it.chk={st:"ok", loja:Math.max(0, (dep ? dep.saldoVirtual : 0)-pend), pend:pend}; if(UI.view==="sell") renderSell();
     }
     function two(){
       return bcall("get","produtos?codigos[]="+encodeURIComponent(sku)+"&criterio=5").then(function(r){
@@ -1854,7 +1856,21 @@ a.btn{display:block;text-align:center;text-decoration:none}
       else { st.className="verdict ok"; st.textContent="Pagamento completo"; }
     }
   }
-  function renderSell(){ renderOut(); renderBack(); renderSum(); renderSellers(); renderVales(); renderPays(); }
+  function renderSell(){ cartBack(); renderOut(); renderBack(); renderSum(); renderSellers(); renderVales(); renderPays(); cartKeep(); }
+  // Venda que está na tela fica guardada no computador: se a energia cair, as peças e a vendedora voltam ao entrar de novo.
+  function cartKeep(){
+    var k=curCx(), c=UI.cart; if(!k || !UI.user || !UI.cartBack) return;
+    if(!c.out.length && !c.seller){ lsDel("cart"); return; }
+    lsSet("cart", {cx:k.id, user:UI.user.id, at:Date.now(), out:c.out.map(function(it){ return {sku:it.p.sku, qty:it.qty, rel:it.rel||null}; }), seller:c.seller, canal:c.canal});
+  }
+  function cartBack(){
+    if(UI.cartBack) return; UI.cartBack=true;
+    var d=lsGet("cart"), k=curCx(), c=UI.cart;
+    if(!d || !k || !UI.user || d.cx!==k.id || d.user!==UI.user.id || Date.now()-d.at>8*3600000 || c.out.length) return;
+    (d.out||[]).forEach(function(x){ var p=bySku(x.sku); if(!p || !(x.qty>0)) return; var it={id:UI.uid++, p:p, qty:x.qty, rel:x.rel||null, chk:null}; c.out.push(it); checkItem(it); });
+    c.seller=d.seller||null; c.canal=d.canal||"loja";
+    if(c.out.length) setTimeout(function(){ showErr("A venda que estava na tela voltou. Confira e continue."); }, 50);
+  }
 
   function showErr(m){ var e=$("err"); e.textContent=m; e.hidden=false; }
   function hideErr(){ $("err").hidden=true; }
@@ -2017,7 +2033,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     sale.pays.forEach(function(p){ if(p.m==="vale"){ var v=findVale(p.code); if(v){ v.saldo=r2(v.saldo-p.v); v.r=(v.r||0)+1; valesChanged=true; } } });
     sale.vps.forEach(function(v){ DB.vales.list.push({code:v.code, v:v.v, saldo:v.v, from:sale.n, ts:now, r:1, until:v.until}); valesChanged=true; });
     k.sales.unshift(sale); saveNow("cx-"+k.id); if(valesChanged) save("vales"); setTimeout(pump, 50); UI.vfin=0;
-    UI.last=sale; UI.cart=newCart(); UI.ns=null; UI.printNow=true; renderNs();
+    lsDel("cart"); UI.last=sale; UI.cart=newCart(); UI.ns=null; UI.printNow=true; renderNs();
     ["q","bq","disc-v","disc-why","disc-pw","frete","vp-v","vale-code"].forEach(function(i){ $(i).value=""; });
     $("disc-box").hidden=true; $("vp-box").hidden=true;
     renderResults(); renderBResults(); hideErr(); go("done");
@@ -2206,7 +2222,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var er=$("login-err"), u=users().filter(function(x){ return x.id===UI.pick; })[0];
     if(!u){ er.textContent="Escolha quem é você."; er.hidden=false; return; }
     if(!okPw(u, $("pw").value)){ er.textContent="Senha errada."; er.hidden=false; return; }
-    er.hidden=true; $("pw").value=""; UI.user=u; UI.pick=null; UI.gav=0; UI.cart=newCart(); UI.last=null;
+    er.hidden=true; $("pw").value=""; UI.user=u; UI.pick=null; UI.gav=0; UI.cart=newCart(); UI.last=null; UI.cartBack=false;
     try{ sessionStorage.setItem(LSP+"user", u.id); }catch(e){}
     blAuto(); route();
   }
@@ -2350,6 +2366,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function renderAdmin(){
     var boss = isBack(UI.user);
     renderToday(); renderAdminPeriod(); renderBling(); impText(); impStep();
+    mvAdmin();
     var rw=remWay().length, ro=remOpen(); $("ad-rem-n").textContent = [rw ? rw+" a caminho" : "", ro ? plural(ro,"diferença aberta","diferenças abertas") : ""].filter(Boolean).join(" · ");
     var live=false; $("ad-cfg").hidden = !boss; $("wipe-foot").hidden = !boss || live; if(!boss || live) $("wipe-box").hidden=true;
     var all=allCx();
@@ -2443,7 +2460,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   /* ---------- telas ---------- */
 
 
-  /* ---------- cadastro simples de produto novo (E-commerce cadastra; Retaguarda conserta). Em teste: ainda não mexe no Bling. ---------- */
+  /* ---------- cadastro simples de produto novo (E-commerce cadastra; Retaguarda conserta). Cria no Bling e lança o estoque. ---------- */
   // NCM por tipo. Conferidos no Bling em 08/12/2026: Blusa, Camisa e Calça. Os outros são proposta e precisam do ok do contador.
   var TIPOS = [["Blusa","6106.10.00"],["Body","6114.30.00"],["Camisa","6206.40.00"],["Calça","6204.69.00"],["Short","6204.69.00"],["Saia","6204.53.00"],["Vestido","6204.43.00"],["Conjunto","6204.23.00"],["Casaco","6204.33.00"],["Tricô","6110.30.00"]];
   var GRADES = {letras:["PP","P","M","G","GG"], numeros:["34","36","38","40","42","44","46"], unico:["Único"]};
@@ -2496,28 +2513,33 @@ a.btn{display:block;text-align:center;text-decoration:none}
     var ncm=TIPOS.filter(function(t){ return t[0]===C.tipo; })[0][1];
     var p={id:"p"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), st:"ativo", tipo:C.tipo, ncm:ncm, nome:clean(C.nome), cor:clean(C.cor), preco:money(C.preco), by:u.nome, at:Date.now(), sizes:[]};
     sizes.forEach(function(t){ var q=C.q[t]||{}, si=parseInt(q.site,10)||0, lo=parseInt(q.loja,10)||0; if(si+lo>0) p.sizes.push({t:t, sku:"", site:si, loja:lo}); });
-    DB.prod[p.id]=p; p.sizes.forEach(function(s){ s.sku=cadCode(); });
+    if(!DEV) devInit(); p.bl=1; p.dev=DEV;
+    DB.prod[p.id]=p; p.sizes.forEach(function(s){ s.sku=cadCode(); }); p.pcode=cadCode();
     var loja=p.sizes.filter(function(s){ return s.loja>0; });
     if(loja.length){   // a parte da loja vai por remessa, para a loja conferir quando chegar
-      var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:remNextN("loja"), st:"caminho", to:"loja", by:u.nome, at:Date.now(), prod:p.id,
+      var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:remNextN("loja"), st:"caminho", to:"loja", by:u.nome, at:Date.now(), prod:p.id, bl:1, sdev:DEV,
              items:loja.map(function(s){ return {sku:s.sku, label:p.nome+" "+p.cor+" "+s.t, qty:s.loja, rec:0, price:p.preco}; })};
       DB.rem[r.id]=r; p.rem=r.id; save("rem-"+r.id);
     }
     save("prod-"+p.id); cadSync(); UI.rm.id=p.id; UI.rm.mode="cadver"; UI.rm.just=true; UI.rm.cad=null;
+    clearTimeout(SY.t); flush(); setTimeout(mvRun, 300);
     return "";
   }
   function cadFixSave(u){
     var p=DB.prod[UI.rm.id], C=UI.rm.cad; if(!p || !isBack(u)) return "Sem permissão.";
     var names=p.sizes.map(function(s){ return s.t; }); p.sizes.forEach(function(s){ if(!C.q[s.t]) C.q[s.t]={}; C.q[s.t].loja=s.loja; });
     var er=cadCheck(C, names); if(er) return er;
+    var old={}; p.sizes.forEach(function(s){ old[s.sku]=s.site; });
     p.tipo=C.tipo; p.ncm=TIPOS.filter(function(t){ return t[0]===C.tipo; })[0][1]; p.nome=clean(C.nome); p.cor=clean(C.cor); p.preco=money(C.preco);
     p.sizes.forEach(function(s){ s.site=parseInt(C.q[s.t].site,10)||0; });
+    if(p.bl){ if(!DEV) devInit(); var dd={}; p.sizes.forEach(function(s){ if(s.site!==old[s.sku]) dd[s.sku]=s.site-old[s.sku]; });
+      (p.fixes=p.fixes||[]).push({dev:DEV, by:u.nome, at:Date.now(), nome:p.nome, cor:p.cor, preco:p.preco, ncm:p.ncm, d:dd}); setTimeout(mvRun, 500); }
     p.fixBy=u.nome; p.fixAt=Date.now(); save("prod-"+p.id); cadSync();
     var r=p.rem && DB.rem[p.rem]; if(r && r.st==="caminho"){ r.items.forEach(function(i){ var s=p.sizes.filter(function(x){ return x.sku===i.sku; })[0]; if(s){ i.label=p.nome+" "+p.cor+" "+s.t; i.price=p.preco; } }); save("rem-"+r.id); }
     UI.rm.mode="cadver"; UI.rm.cad=null; return "";
   }
   function cadLine(p){
-    return '<button type="button" class="res" data-cver="'+esc(p.id)+'"><span><b>'+esc(cadNome(p))+'</b><span class="sub" style="display:block">'+plural(cadPcs(p),"peça","peças")+' · '+brl(p.preco)+' · '+fd(p.at)+'</span></span>'+(p.st==="cancelado" ? '<span class="pill bad">Cancelado</span>' : p.fixAt ? '<span class="pill off">Corrigido</span>' : '')+'</button>';
+    return '<button type="button" class="res" data-cver="'+esc(p.id)+'"><span><b>'+esc(cadNome(p))+'</b><span class="sub" style="display:block">'+plural(cadPcs(p),"peça","peças")+' · '+brl(p.preco)+' · '+fd(p.at)+'</span></span>'+(p.st==="cancelado" ? '<span class="pill bad">Cancelado</span>' : p.bl ? mvPill(prodSteps(p)) : p.fixAt ? '<span class="pill off">Corrigido</span>' : '')+'</button>';
   }
   function cadScreens(u, R){
     var h="", p=R.id ? DB.prod[R.id] : null, back=isBack(u);
@@ -2532,6 +2554,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
         '<p class="sub">'+esc(p.tipo)+' · NCM '+esc(p.ncm)+' · '+brl(p.preco)+'<br>Cadastrou '+esc(p.by)+' · '+fdt(p.at)+(p.fixAt ? '<br>Corrigiu '+esc(p.fixBy)+' · '+fdt(p.fixAt) : '')+'</p>'+
         '<div>'+p.sizes.map(function(s){ return '<div class="it"><div class="it-main"><div class="it-name">'+esc(s.t)+'<span class="sub">cód. '+esc(s.sku)+'</span></div><div class="it-r"><span class="sub">Site '+s.site+' · Loja '+s.loja+'</span></div></div></div>'; }).join("")+'</div>'+
         '<div class="between"><span class="lbl">Total</span><span><b>'+plural(cadPcs(p),"peça","peças")+'</b></span></div>'+
+        mvBox(prodSteps(p))+
         (back && p.st!=="cancelado" ? '<button type="button" class="btn pri" data-cad="fix">Corrigir</button>' : '')+'</div>';
     }
     if(R.mode==="cadfix" && p && back){
@@ -2557,13 +2580,250 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(k==="del2"){
       var p=DB.prod[R.id]; if(!p || !isBack(u)) return true;
       p.st="cancelado"; p.fixBy=u.nome; p.fixAt=Date.now(); save("prod-"+p.id); cadSync();
-      var r=p.rem && DB.rem[p.rem]; if(r && r.st==="caminho"){ r.st="cancelada"; save("rem-"+r.id); }
-      R.mode="cadver"; R.cad=null; R.ask=false; renderRem(); return true;
+      var r=p.rem && DB.rem[p.rem]; if(r && r.st==="caminho"){ r.st="cancelada"; r.cancBy=u.nome; r.cancAt=Date.now(); save("rem-"+r.id); }
+      R.mode="cadver"; R.cad=null; R.ask=false; renderRem(); setTimeout(mvRun, 500); return true;
     }
     return true;
   }
 
-  /* ---------- remessas: mercadoria que sai do Site e chega na Loja. Em teste: ainda não mexe no Bling. ---------- */
+  /* ---------- Bling: produto novo e estoque das remessas ----------
+     Cada aparelho executa só os passos dele e anota num documento só dele (mv-<aparelho>): ninguém grava por cima de ninguém.
+     Cada movimento de estoque vai com uma chave: se a energia ou a internet cair no meio e ele for de novo, o servidor não lança duas vezes.
+     Produto: antes de criar, procura pelo código (se já foi criado, só continua). */
+  var SITE = 14888865345, TRANS = 14889291672;
+  var MVL = {};   // anotações de todos os aparelhos: aparelho -> {dev, e:{passo:{st, at, ...}}}
+  var MV = {busy:false, cur:null};
+  function depName(d){ return d===SITE ? "Site" : d===TRANS ? "Em trânsito" : "Loja"; }
+  function depOf(lado){ return lado==="site" ? SITE : LOJA; }
+  function mvMine(){ if(!DEV) devInit(); if(!MVL[DEV]) MVL[DEV]={dev:DEV, e:{}}; if(!MVL[DEV].e) MVL[DEV].e={}; return MVL[DEV]; }
+  function mvPut(k, o){ var me=mvMine(); me.e[k]=o; save("mv-"+DEV); }
+  // o que todos os aparelhos sabem deste passo
+  function mvState(k){
+    var ok=null, duv=null, redo=null, err=null;
+    Object.keys(MVL).forEach(function(d){
+      var x=MVL[d] && MVL[d].e && MVL[d].e[k]; if(!x) return;
+      var y={st:x.st, at:x.at||0, err:x.err, dev:d, n:x.n||0, t:x.t, by:x.by};
+      if(x.st==="ok" || x.st==="skip"){ if(!ok) ok=y; }
+      else if(x.st==="envio" || x.st==="duv"){ if(!duv || y.at>duv.at) duv=y; }
+      else if(x.st==="redo"){ if(!redo || y.at>redo.at) redo=y; }
+      else if(x.st==="erro"){ if(!err || y.at>err.at) err=y; }
+    });
+    if(ok) return ok;
+    if(redo && (!duv || redo.at>duv.at)) return redo;
+    if(duv){ if(duv.st==="envio" && duv.dev===DEV && MV.cur===k) return duv; return {st:"duv", at:duv.at, err:duv.err, dev:duv.dev, envio:duv.st==="envio"}; }
+    return err;
+  }
+  function mvCriado(p){ var st=mvState(p.id+"|cria"); return !!(st && st.st==="ok"); }
+  function prodSteps(p){
+    if(!p || !p.bl || !p.dev) return [];
+    if(p.st==="cancelado" && !mvState(p.id+"|cria")) return [];   // cancelado antes de ir para o Bling: nada a fazer
+    var S=[], nm=cadNome(p);
+    S.push({k:p.id+"|cria", t:"cria", own:p.dev, who:p.by, p:p, why:"Criar no Bling · "+nm});
+    p.sizes.forEach(function(s){ var q=s.site+s.loja; if(q>0) S.push({k:p.id+"|e|"+s.sku, t:"mv", own:p.dev, who:p.by, sku:s.sku, dep:SITE, op:"E", q:q, why:"Entrada de "+q+" no Site · "+nm+" "+s.t}); });
+    (p.fixes||[]).forEach(function(f, i){
+      S.push({k:p.id+"|f"+i, t:"fix", own:f.dev, who:f.by, p:p, f:f, why:"Correção no Bling · "+f.nome+" - "+f.cor});
+      Object.keys(f.d||{}).forEach(function(sku){ var d=f.d[sku]; if(d) S.push({k:p.id+"|f"+i+"|"+sku, t:"mv", own:f.dev, who:f.by, sku:sku, dep:SITE, op:d>0 ? "E" : "S", q:Math.abs(d), why:(d>0 ? "Entrada de " : "Saída de ")+Math.abs(d)+" no Site (correção) · "+nm}); });
+    });
+    if(p.st==="cancelado") S.push({k:p.id+"|x", t:"inat", own:p.dev, who:p.by, p:p, why:"Inativar no Bling · "+nm});
+    return S;
+  }
+  function remSteps(r){
+    if(!r || !r.bl || !r.sdev) return [];
+    var S=[], de=depOf(remFrom(r)), pa=depOf(remTo(r)), sent=r.items.filter(function(i){ return i.qty>0; });
+    var started=sent.some(function(i){ return mvState(r.id+"|s|"+i.sku+"|S"); });
+    if(r.st==="cancelada" && !started) return [];   // cancelada antes de mexer no Bling
+    var mv=function(k, own, who, i, dep, op, q){ S.push({k:k, t:"mv", own:own, who:who, sku:i.sku, dep:dep, op:op, q:q, why:(op==="E" ? "Entrada de " : "Saída de ")+q+" "+(op==="E" ? "em " : "do ")+depName(dep)+" · "+i.label}); };
+    if(r.prod && DB.prod[r.prod]) prodSteps(DB.prod[r.prod]).forEach(function(s){ if(s.t==="cria" || s.k.indexOf("|e|")>0) S.push({k:s.k, wait:1, why:s.why}); });   // a peça precisa existir no Bling antes
+    sent.forEach(function(i){ mv(r.id+"|s|"+i.sku+"|S", r.sdev, r.by, i, de, "S", i.qty); mv(r.id+"|s|"+i.sku+"|E", r.sdev, r.by, i, TRANS, "E", i.qty); });
+    if(r.st==="cancelada") sent.forEach(function(i){ mv(r.id+"|c|"+i.sku+"|S", r.sdev, r.by, i, TRANS, "S", i.qty); mv(r.id+"|c|"+i.sku+"|E", r.sdev, r.by, i, de, "E", i.qty); });
+    if(r.st==="conferida" && r.fdev){
+      r.items.forEach(function(i){ var m=Math.min(i.rec, i.qty); if(m>0){ mv(r.id+"|r|"+i.sku+"|S", r.fdev, r.confBy, i, TRANS, "S", m); mv(r.id+"|r|"+i.sku+"|E", r.fdev, r.confBy, i, pa, "E", m); } });
+      r.items.forEach(function(i){
+        if(!i.resK || !i.resDev) return;
+        var d=i.qty-i.rec, b=r.id+"|x|"+i.sku+"|", o=i.resDev, w=i.resBy;
+        if(d>0 && i.resK==="achou"){ mv(b+"S", o, w, i, TRANS, "S", d); mv(b+"E", o, w, i, pa, "E", d); }
+        else if(d>0 && i.resK==="origem"){ mv(b+"S", o, w, i, TRANS, "S", d); mv(b+"E", o, w, i, de, "E", d); }
+        else if(d>0 && i.resK==="perda"){ mv(b+"S", o, w, i, TRANS, "S", d); }
+        else if(d<0 && i.resK==="fica"){ mv(b+"S", o, w, i, de, "S", -d); mv(b+"E", o, w, i, pa, "E", -d); }
+      });
+    }
+    return S;
+  }
+  function mvAll(){
+    var L=[];
+    Object.keys(DB.prod).forEach(function(id){ var p=DB.prod[id]; if(p.bl) L.push({p:p, S:prodSteps(p)}); });
+    Object.keys(DB.rem).forEach(function(id){ var r=DB.rem[id]; if(r.bl) L.push({r:r, S:remSteps(r)}); });
+    return L;
+  }
+  // situação de uma remessa/produto no Bling: feito, andando, parado, para conferir
+  function mvInfo(S){
+    var done=0, cur=null;
+    for(var j=0;j<S.length;j++){ var s=S[j]; if(s.wait){ var w=mvState(s.k); if(w && w.st==="ok") continue; cur={s:s, st:{st:"wait"}}; break; } var st=mvState(s.k); if(st && st.st==="ok"){ done++; continue; } cur={s:s, st:st||{st:"fila"}}; break; }
+    return {total:S.filter(function(s){ return !s.wait; }).length, done:done, cur:cur};
+  }
+  function mvNext(){   // primeiro passo que este aparelho pode mandar agora
+    var now=Date.now(), L=mvAll(), me=mvMine();
+    for(var i=0;i<L.length;i++){
+      var S=L[i].S;
+      for(var j=0;j<S.length;j++){
+        var s=S[j], st=mvState(s.k);
+        if(st && st.st==="ok") continue;
+        if(s.wait) break;
+        if(st && st.st==="redo"){ if(st.dev===DEV) return s; break; }
+        if(s.own!==DEV) break;
+        if(st && st.st==="duv") break;
+        if(st && st.st==="erro"){ var x=me.e[s.k]; if(x && now-(x.at||0) < Math.min(300000, 10000*Math.pow(2, Math.min(x.n||1, 5)))) break; }
+        return s;
+      }
+    }
+    return null;
+  }
+  function mvCall(m, e, c, what){ return bcall(m, e, c).then(function(r){
+    if(r.status===403) throw {bl:what+": o Bling ainda não liberou esta permissão para o PDV (o Denis libera no Bling). Continua sozinho depois."};
+    if(r.status>=400) throw {bl:what+": "+blErr(r)}; return r; }); }
+  function mvVars(p, pid){   // lê no Bling as variações do produto criado e guarda o número de cada uma
+    return mvCall("get", "produtos/"+pid, null, "Produto").then(function(r){
+      var D=r.resposta && r.resposta.data; if(!D) throw {bl:"O Bling não devolveu o produto."};
+      setPid(p.pcode, D.id);
+      (D.variacoes||[]).forEach(function(v){ if(v.codigo) setPid(String(v.codigo), v.id); });
+      var miss=p.sizes.filter(function(s){ return !(D.variacoes||[]).some(function(v){ return String(v.codigo)===s.sku; }); })[0];
+      if(miss) throw {bl:"O Bling criou o produto sem o tamanho "+miss.t+"."};
+      return {id:D.id, v:(D.variacoes||[]).map(function(v){ return [String(v.codigo), v.id]; })};
+    });
+  }
+  function mvBody(p){
+    var nome=cadNome(p);
+    return {nome:nome, codigo:p.pcode, preco:p.preco, tipo:"P", situacao:"A", formato:"V", unidade:"UN", marca:"Sôffi", tributacao:{origem:0, ncm:p.ncm},
+      variacoes:p.sizes.map(function(s, i){ return {nome:nome+" Tamanho:"+s.t, codigo:s.sku, preco:p.preco, tipo:"P", situacao:"A", formato:"S", unidade:"UN", variacao:{nome:"Tamanho:"+s.t, ordem:i+1, produtoPai:{cloneInfo:true}}}; })};
+  }
+  function mvDo(s){
+    if(s.t==="mv") return blPids([s.sku]).then(function(){
+      // a chave faz o servidor lançar uma vez só, mesmo se o pedido chegar duas vezes
+      var pid=pidOf(s.sku), key=s.k+(s.redo ? "#"+s.redo : "");
+      var go=function(k2, op, q, why){ return bcall("mv", k2, {produto:{id:pid}, deposito:{id:s.dep}, operacao:op, quantidade:q, observacoes:obsTxt("PDV · "+why)}); };
+      var chk=function(r){ if(r.status===409 && r.resposta && r.resposta.duvida) throw {duv:1, bl:"O servidor caiu no meio do lançamento."}; if(r.status>=400) throw {bl:"Estoque: "+blErr(r)}; return null; };
+      return go(key, s.op, s.q, s.why).then(function(r){
+        if(!(s.op==="S" && r.status>=400 && r.status!==409 && JSON.stringify(r.resposta||{}).indexOf("insuficiente")>=0)) return chk(r);
+        // o Bling tinha menos do que saiu de verdade: acerta a diferença e lança a saída (o estoque nunca fica negativo)
+        return mvCall("get", "estoques/saldos?idsProdutos[]="+pid, null, "Estoque").then(function(x){
+          var row=x.resposta && x.resposta.data && x.resposta.data[0], d=row && (row.depositos||[]).filter(function(z){ return z.id===s.dep; })[0];
+          var have=d ? Math.max(0, Math.floor(Math.min(+d.saldoFisico||0, +d.saldoVirtual||0))) : 0, need=s.q-have;
+          if(need<=0) return go(key, s.op, s.q, s.why).then(chk);
+          return go(key+"|a", "E", need, "acerto: o Bling tinha "+have+" e saíram "+s.q+" · "+s.why).then(chk)
+            .then(function(){ return go(key, s.op, s.q, s.why).then(chk); }).then(function(){ return {ac:need}; });
+        });
+      });
+    });
+    var p=s.p;
+    if(s.t==="cria"){
+      // se já existe (energia caiu depois de criar), só pega o número
+      return mvCall("get", "produtos?codigos[]="+encodeURIComponent(p.pcode)+"&criterio=5", null, "Produto").then(function(r){
+        var d=r.resposta && r.resposta.data && r.resposta.data[0];
+        if(d && d.id) return mvVars(p, d.id);
+        return mvCall("post", "produtos", mvBody(p), "Cadastro").then(function(x){
+          var id=x.resposta && x.resposta.data && x.resposta.data.id; if(!id) throw {bl:"O Bling não devolveu o número do produto."};
+          return mvVars(p, id);
+        });
+      });
+    }
+    var ids=function(){ return blPids([p.pcode].concat(p.sizes.map(function(z){ return z.sku; }))); };
+    if(s.t==="fix"){
+      var f=s.f, nome=f.nome+" - "+f.cor;
+      return ids().then(function(){
+        var c=mvCall("patch", "produtos/"+pidOf(p.pcode), {nome:nome, preco:f.preco, tributacao:{ncm:f.ncm}}, "Correção");
+        p.sizes.forEach(function(z){ c=c.then(function(){ return mvCall("patch", "produtos/"+pidOf(z.sku), {nome:nome+" Tamanho:"+z.t, preco:f.preco}, "Correção"); }); });
+        return c;
+      });
+    }
+    if(s.t==="inat") return ids().then(function(){
+      var c=mvCall("patch", "produtos/"+pidOf(p.pcode), {situacao:"I"}, "Inativar");
+      p.sizes.forEach(function(z){ c=c.then(function(){ return mvCall("patch", "produtos/"+pidOf(z.sku), {situacao:"I"}, "Inativar"); }); });
+      return c;
+    });
+    return Promise.reject({bl:"Passo desconhecido."});
+  }
+  function mvRun(){
+    if(MV.busy || !ponte() || DUP || LSFAIL) return;
+    var s=mvNext(); if(!s) return;
+    var me=mvMine(), prev=me.e[s.k], st0=mvState(s.k);
+    if(st0 && st0.st==="redo") s.redo=st0.at;   // "Lançar agora" da Retaguarda: lançamento novo, com chave nova
+    MV.busy=true; MV.cur=s.k;
+    mvPut(s.k, {st:"envio", t:s.t, at:Date.now(), n:(prev && prev.n)||0});
+    if(LSFAIL){ MV.busy=false; MV.cur=null; return; }   // não conseguiu anotar: não manda
+    clearTimeout(SY.t); flush();
+    mvDo(s).then(function(x){
+      var o={st:"ok", t:s.t, at:Date.now()}; if(x && (x.ac || x.id)) o.x=x; me.e[s.k]=o;
+    }, function(e){
+      var n=((prev && prev.n)||0)+1;
+      if(e && e.duv) me.e[s.k]={st:"duv", t:s.t, at:Date.now(), err:e.bl};
+      else me.e[s.k]={st:"erro", t:s.t, at:Date.now(), n:n, err: e && e.bl ? e.bl : e && e.message==="ocupado" ? "Bling ocupado, tenta de novo sozinho." : e && e.message==="tempo" ? "O Bling não respondeu, tenta de novo sozinho." : "Sem internet, tenta de novo sozinho."};
+    }).then(function(){
+      save("mv-"+DEV); MV.busy=false; MV.cur=null; mvRefresh(); setTimeout(mvRun, 300);
+    });
+  }
+  function mvBoot(){   // energia caiu no meio de um envio: não repete sozinho
+    var me=mvMine(), ch=false;
+    // o servidor sabe se já lançou (chave do movimento): pode mandar de novo sem medo
+    Object.keys(me.e).forEach(function(k){ var x=me.e[k]; if(x.st==="envio"){ me.e[k]={st:"erro", t:x.t, at:0, n:0, err:"A energia ou a internet caiu no meio. Continua sozinho."}; ch=true; } });
+    var lim=Date.now()-40*DAY; Object.keys(me.e).forEach(function(k){ var x=me.e[k]; if((x.st==="ok" || x.st==="skip") && (x.at||0)<lim){ delete me.e[k]; ch=true; } });
+    if(ch) save("mv-"+DEV);
+  }
+  function mvRefresh(){
+    var a=document.activeElement, typing=a && (a.tagName==="INPUT" || a.tagName==="TEXTAREA");
+    if(UI.view==="rem" && UI.rm && ["ver","cadver","home"].indexOf(UI.rm.mode)>=0 && !typing && !SC.on) try{ renderRem(); }catch(e){}
+    if(UI.view==="admin") try{ mvAdmin(); }catch(e){}
+  }
+  function mvAdmin(){ var n=mvProblems(), el=$("ad-rem"); if(el) el.textContent = n ? "Abrir remessas · "+plural(n,"item para conferir no Bling","itens para conferir no Bling") : "Abrir remessas"; }
+  function mvProblems(){ var n=0; mvAll().forEach(function(x){ var I=mvInfo(x.S); if(I.cur && (I.cur.st.st==="duv" || I.cur.st.st==="erro")) n++; }); return n; }
+  function mvPill(S){
+    if(!S.length) return '';
+    var I=mvInfo(S), c=I.cur;
+    if(!c) return '<span class="pill ok">Bling ok</span>';
+    if(c.st.st==="duv" || (c.st.st==="erro" && (c.st.n||0)>=3)) return '<span class="pill bad">Bling: conferir</span>';
+    return '<span class="pill off">Bling: na fila</span>';
+  }
+  // linha do Bling dentro da remessa / do produto, com os botões da Retaguarda quando precisa
+  function mvBox(S){
+    if(!S.length) return '';
+    var I=mvInfo(S), c=I.cur, u=UI.user, back=isBack(u), h;
+    if(!c){ var ac=mvAc(S); return '<div class="box"><p class="ln"><b style="color:var(--ok)">Bling: estoque atualizado</b></p>'+(ac ? '<p class="sub">O Bling tinha menos do que foi enviado: acertou '+plural(ac,"peça","peças")+'.</p>' : '')+'</div>'; }
+    var st=c.st, s=c.s, who=s.who ? esc(s.who) : "quem fez";
+    if(st.st==="wait") return '<div class="box"><p class="ln"><b>Bling: esperando o produto ser criado</b></p></div>';
+    if(st.st==="duv"){
+      h='<div class="box warn"><p class="t">Bling: conferir</p><p class="ln">'+esc(s.why)+'</p><p class="sub">'+esc(st.err||"Não sei se entrou no Bling.")+' Veja no Bling se já entrou.</p>';
+      if(back) h+='<div class="btns"><button type="button" class="sm go" data-mv="skip" data-k="'+esc(s.k)+'">Já está no Bling</button><button type="button" class="sm line" data-mv="redo" data-k="'+esc(s.k)+'">Lançar agora</button></div>';
+      else h+='<p class="sub">Avise a Retaguarda.</p>';
+      return h+'</div>';
+    }
+    if(st.st==="erro"){
+      h='<div class="box '+((st.n||0)>=3 ? 'warn' : '')+'"><p class="t">Bling: não foi ainda ('+I.done+' de '+I.total+')</p><p class="ln">'+esc(s.why)+'</p><p class="sub">'+esc(st.err||"")+'</p>';
+      if(back) h+='<div class="btns"><button type="button" class="sm go" data-mv="redo" data-k="'+esc(s.k)+'">Tentar daqui</button><button type="button" class="sm line" data-mv="skip" data-k="'+esc(s.k)+'">Já arrumei no Bling</button></div>';
+      return h+'</div>';
+    }
+    var here=s.own===DEV;
+    return '<div class="box"><p class="ln"><b>Bling: '+(here ? 'enviando' : 'na fila')+' ('+I.done+' de '+I.total+')</b></p>'+(here ? '<p class="sub">Deixe o aplicativo aberto até aparecer "estoque atualizado".</p>' : '<p class="sub">Vai do aparelho de '+who+'. O aplicativo precisa estar aberto lá.'+(back ? '' : '')+'</p>'+(back ? '<div class="btns"><button type="button" class="sm line" data-mv="redo" data-k="'+esc(s.k)+'">Mandar daqui</button></div>' : ''))+'</div>';
+  }
+  function mvAc(S){ var n=0; S.forEach(function(s){ Object.keys(MVL).forEach(function(d){ var x=MVL[d].e && MVL[d].e[s.k]; if(x && x.st==="ok" && x.x && x.x.ac) n+=x.x.ac; }); }); return n; }
+  function mvClick(e){
+    var b=e.target.closest("[data-mv]"); if(!b) return false;
+    if(!isBack(UI.user)) return true;
+    var k=b.dataset.k, act=b.dataset.mv;
+    if(act==="skip") mvPut(k, {st:"skip", at:Date.now(), by:UI.user.nome});
+    if(act==="redo") mvPut(k, {st:"redo", at:Date.now(), by:UI.user.nome});
+    mvRefresh(); setTimeout(mvRun, 100); return true;
+  }
+  // peças desta loja vendidas e ainda não confirmadas no Bling (de todos os caixas): contam como já vendidas
+  function pendQty(sku){
+    var n=0, lim=Date.now()-3*DAY;
+    allCx().forEach(function(c){ c.sales.forEach(function(s){
+      if(s.ts<lim || s.canceled || !s.bl || s.bl.st==="ok" || s.bl.st==="nao" || s.bl.st==="cancelada" || s.bl.st==="manual") return;
+      if(!mine(c) && Date.now()-s.ts<90000) return;   // outro caixa: normalmente já chegou no Bling em segundos
+      s.out.forEach(function(l){ if(l.sku===sku) n+=l.qty||0; });
+    }); });
+    return n;
+  }
+
+  /* ---------- remessas: mercadoria entre o E-commerce (depósito Site) e a Loja. O estoque anda no Bling pelo depósito Em trânsito. ---------- */
   var LOJA_REM = ["kamilla","dai"];   // quem cuida das remessas na loja
   function remSide(u){ return !u ? null : u.papel==="envio" ? "site" : LOJA_REM.indexOf(u.id)>=0 ? "loja" : null; }
   function remTo(r){ return r.to==="site" ? "site" : "loja"; }
@@ -2584,6 +2844,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function remPrune(){   // remessa antiga e resolvida sai da memória deste aparelho (continua guardada no servidor)
     var now=Date.now();
     Object.keys(DB.rem).forEach(function(id){ var r=DB.rem[id], old = r.st==="cancelada" ? now-(r.u||r.at)>7*DAY : (r.st==="conferida" && !remDiffs(r).some(function(i){ return !i.res; }) && now-(r.confAt||0)>45*DAY);
+      if(old && r.bl && mvInfo(remSteps(r)).cur) old=false;
       if(old){ delete DB.rem[id]; lsDel("rem-"+id); } });
   }
   function remWay(){ return remAll().filter(function(r){ return r.st==="caminho"; }); }
@@ -2647,7 +2908,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   function remLine(r){
     var rec = r.st==="caminho" && canRec(UI.user, r);
-    return '<button type="button" class="res" '+(rec ? 'data-conf' : 'data-ver')+'="'+esc(r.id)+'"><span><b>'+remNo(r)+'</b><span class="sub" style="display:block">'+remDir(r)+' · '+plural(remPcs(r),"peça","peças")+' · '+fd(r.at)+'</span></span>'+(rec ? '<span class="pill warn">Conferir</span>' : remStPill(r))+'</button>';
+    return '<button type="button" class="res" '+(rec ? 'data-conf' : 'data-ver')+'="'+esc(r.id)+'"><span><b>'+remNo(r)+'</b><span class="sub" style="display:block">'+remDir(r)+' · '+plural(remPcs(r),"peça","peças")+' · '+fd(r.at)+'</span></span>'+(rec ? '<span class="pill warn">Conferir</span>' : remStPill(r)+(r.bl && isBack(UI.user) ? mvPill(remSteps(r)) : ''))+'</button>';
   }
   function renderRem(){
     var u=UI.user, R=UI.rm, back=isBack(u), snd=canSend(u), side=remSide(u), h="", r=R.id ? remBy(R.id) : null;
@@ -2657,7 +2918,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
     if(R.mode==="conf" && (r.st!=="caminho" || !canRec(u, r))) R.mode="ver";
     if(R.mode==="nova" && !snd) R.mode="home";
     var only = !!u && u.papel==="envio" && R.mode==="home";
-    h+='<div class="between">'+(only ? '<span></span>' : '<button type="button" class="alt-link" data-rm="'+(R.mode==="home" ? "exit" : "home")+'">Voltar</button>')+(/^cad/.test(R.mode) ? '<span class="pill warn">Teste · ainda não vai para o Bling</span>' : '<span></span>')+'</div>';
+    h+='<div class="between">'+(only ? '<span></span>' : '<button type="button" class="alt-link" data-rm="'+(R.mode==="home" ? "exit" : "home")+'">Voltar</button>')+'<span></span></div>';
     var list=function(title, arr, empty, pill){ return '<div class="card"><div class="between"><h2>'+title+'</h2>'+(pill||'')+'</div><div>'+(arr.length ? arr.map(remLine).join("") : '<p class="none">'+empty+'</p>')+'</div></div>'; };
     if(R.mode==="home"){
       var way=remWay().sort(function(a,b){ return b.at-a.at; }), done=remAll().filter(function(x){ return x.st==="conferida"; }).sort(function(a,b){ return b.confAt-a.confAt; }).slice(0,20);
@@ -2672,6 +2933,11 @@ a.btn{display:block;text-align:center;text-decoration:none}
             '<p class="sub">'+remNo(d.r)+' · enviou '+d.i.qty+' · chegou '+d.i.rec+'</p>'+
             '<div class="btns">'+remOpts(d.r, d.i).map(function(o){ return '<button type="button" class="sm line" data-res="'+o.k+'" data-id="'+esc(d.r.id)+'" data-k="'+esc(d.i.sku)+'">'+esc(o.t)+'</button>'; }).join("")+'</div></div>';
         }).join("")+'</div>' : '')+'</div>';
+        var bad=[]; mvAll().forEach(function(x){ var I=mvInfo(x.S); if(I.cur && (I.cur.st.st==="duv" || (I.cur.st.st==="erro" && (I.cur.st.n||0)>=3))) bad.push(x); });
+        if(bad.length) h+='<div class="card"><div class="between"><h2>Bling</h2><span class="pill bad">'+plural(bad.length,"para conferir","para conferir")+'</span></div><div>'+bad.map(function(x){
+          return x.r ? '<button type="button" class="res" data-ver="'+esc(x.r.id)+'"><span><b>'+remNo(x.r)+'</b><span class="sub" style="display:block">'+remDir(x.r)+'</span></span><span class="pill bad">Abrir</span></button>'
+                     : '<button type="button" class="res" data-cver="'+esc(x.p.id)+'"><span><b>'+esc(cadNome(x.p))+'</b><span class="sub" style="display:block">Produto cadastrado</span></span><span class="pill bad">Abrir</span></button>';
+        }).join("")+'</div></div>';
         h+=list("A caminho", way, "Nenhuma.");
       } else {
         var inc=way.filter(function(x){ return canRec(u, x); }), oth=way.filter(function(x){ return !canRec(u, x); });
@@ -2709,6 +2975,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
           return '<div class="it"><div class="it-main"><div class="it-name">'+esc(i.label)+'<span class="sub">'+(cf ? 'Enviou '+i.qty+' · Chegou '+i.rec+(i.res ? ' · '+esc(i.res) : '') : brl(i.price||0)+' cada')+'</span></div><div class="it-r">'+(cf ? remPill(i) : '<span class="price">× '+i.qty+'</span>')+'</div></div></div>';
         }).join("")+'</div>'+
         '<div class="between"><span class="lbl">Total</span><span><b>'+plural(remPcs(r),"peça","peças")+'</b></span></div>'+
+        mvBox(remSteps(r))+
         (r.st==="caminho" && canRec(u, r) ? '<button type="button" class="btn pri" data-conf="'+esc(r.id)+'">Conferir</button>' : '')+
         '<button type="button" class="btn sec" data-rm="copy">Copiar relatório</button>'+
         (canc ? (R.ask ? '<div class="box warn"><p class="t">Cancelar esta remessa? Ela some da lista de quem ia receber.</p><div class="btns"><button type="button" class="sm danger" data-rm="canc2">Cancelar remessa</button><button type="button" class="sm" data-rm="noask">Voltar</button></div></div>' : '<button type="button" class="alt-link" data-rm="canc" style="justify-self:center">Cancelar esta remessa</button>') : '')+
@@ -2734,10 +3001,12 @@ a.btn{display:block;text-align:center;text-decoration:none}
   function remFinish(){
     var r=remBy(UI.rm.id); if(!r || r.st!=="caminho" || !canRec(UI.user, r)) return;
     if(remLock(r)){ renderRem(); return; }
-    r.st="conferida"; r.confBy=UI.user.nome; r.confAt=Date.now(); save("rem-"+r.id); UI.rm.mode="ver"; UI.rm.ask=false; UI.rm.just=true; renderRem(); window.scrollTo(0,0);
+    if(!DEV) devInit();
+    r.st="conferida"; r.confBy=UI.user.nome; r.confAt=Date.now(); r.fdev=DEV; save("rem-"+r.id); clearTimeout(SY.t); flush(); setTimeout(mvRun, 300); UI.rm.mode="ver"; UI.rm.ask=false; UI.rm.just=true; renderRem(); window.scrollTo(0,0);
   }
   $("v-rem").addEventListener("click", function(e){
     var b, R=UI.rm, u=UI.user;
+    if(mvClick(e)) return;
     if(cadClick(e, u, R)) return;
     if((b=e.target.closest("[data-rm]"))){
       var k=b.dataset.rm;
@@ -2749,8 +3018,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(k==="send"){
         if(!canSend(u)) return;
         if(!R.draft.length){ remErr("Ponha pelo menos uma peça."); return; }
-        var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:remNextN(R.to==="site" ? "site" : "loja"), st:"caminho", to:(R.to==="site" ? "site" : "loja"), by:u.nome, at:Date.now(), items:R.draft.map(function(i){ return {sku:i.sku, label:i.label, qty:i.qty, rec:0, price:i.price||0}; })};
-        DB.rem[r.id]=r; save("rem-"+r.id); goRem("ver", r.id); return;
+        if(!DEV) devInit();
+        var r={id:"r"+Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), n:remNextN(R.to==="site" ? "site" : "loja"), st:"caminho", to:(R.to==="site" ? "site" : "loja"), by:u.nome, at:Date.now(), bl:1, sdev:DEV, items:R.draft.map(function(i){ return {sku:i.sku, label:i.label, qty:i.qty, rec:0, price:i.price||0}; })};
+        DB.rem[r.id]=r; save("rem-"+r.id); clearTimeout(SY.t); flush(); goRem("ver", r.id); setTimeout(mvRun, 300); return;
       }
       if(k==="done"){ var rr=remBy(R.id); if(rr && remGot(rr)!==remPcs(rr)){ R.ask=true; renderRem(); } else remFinish(); return; }
       if(k==="done2"){ remFinish(); return; }
@@ -2759,7 +3029,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(k==="canc"){ R.ask=true; renderRem(); return; }
       if(k==="canc2"){
         var xr=remBy(R.id); R.ask=false;
-        if(xr && xr.st==="caminho" && remGot(xr)===0 && (isBack(u) || remSide(u)===remFrom(xr))){ xr.st="cancelada"; xr.cancBy=u.nome; xr.cancAt=Date.now(); save("rem-"+xr.id); }
+        if(xr && xr.st==="caminho" && remGot(xr)===0 && (isBack(u) || remSide(u)===remFrom(xr))){ xr.st="cancelada"; xr.cancBy=u.nome; xr.cancAt=Date.now(); save("rem-"+xr.id); setTimeout(mvRun, 300); }
         renderRem(); return;
       }
       if(k==="copy"){
@@ -2783,7 +3053,9 @@ a.btn{display:block;text-align:center;text-decoration:none}
       if(!isBack(u)) return;
       var x=remBy(b.dataset.id), i=x && x.items.filter(function(y){ return y.sku===b.dataset.k; })[0]; if(!i) return;
       var op=remOpts(x, i).filter(function(o){ return o.k===b.dataset.res; })[0]; if(!op) return;
-      i.res=op.t; i.resK=op.k; i.resBy=u.nome; i.resAt=Date.now(); save("rem-"+x.id); renderRem();
+      if(i.res) return;
+      if(!DEV) devInit();
+      i.res=op.t; i.resK=op.k; i.resBy=u.nome; i.resAt=Date.now(); i.resDev=DEV; save("rem-"+x.id); renderRem(); setTimeout(mvRun, 300);
     }
   });
   $("v-rem").addEventListener("input", function(e){ if(e.target.id==="rem-q") $("rem-res").innerHTML=remResHTML(); });
@@ -3150,7 +3422,8 @@ a.btn{display:block;text-align:center;text-decoration:none}
   document.addEventListener("focusout", function(){ if(UI.stale) setTimeout(function(){ if(UI.stale) refresh(); }, 50); });
   $("tabs").addEventListener("click", function(e){ var b=e.target.closest("button"); if(!b) return; if(b.dataset.t==="rem") goRem(); else go(b.dataset.t); });
 
-  loadLocal(); applyWipe(); catApply(); cadSync(); remPrune();
+  loadLocal(); applyWipe(); catApply(); cadSync(); remPrune(); mvBoot();
+  setTimeout(mvRun, 6000); setInterval(mvRun, 15000);
   window.addEventListener("online", function(){ pump(); blFoot(); }); window.addEventListener("offline", blFoot);
   BL.pid = lsGet("pid") || {};
   setInterval(pump, 30000); setTimeout(pump, 800); setTimeout(blAuto, 1500);
@@ -3175,7 +3448,7 @@ a.btn{display:block;text-align:center;text-decoration:none}
   }
   setInterval(verCheck, 300000); setTimeout(verCheck, 4000);
   try{ var sid=sessionStorage.getItem(LSP+"user"); if(sid) UI.user=users().filter(function(x){ return x.id===sid; })[0] || null; }catch(e){}
-  window.__pdv = {sc:function(){ return SC; }, scanSee:function(r){ scanSee(r); }, scanTune:function(){ scanTune(); }, db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, lsfail:function(){ return LSFAIL; }, hw:function(){ return HW; }, dev:function(){ return DEV; }, histAdopt:histAdopt, hm:function(){ return HM; }, cat:function(){ return CAT; }};
+  window.__pdv = {mvl:function(){ return MVL; }, mvAll:mvAll, mvInfo:mvInfo, mvRun:mvRun, mvState:mvState, pendQty:pendQty, sc:function(){ return SC; }, scanSee:function(r){ scanSee(r); }, scanTune:function(){ scanTune(); }, db:function(){ return DB; }, ui:function(){ return UI; }, stats:stats, bl:function(){ return BL; }, pump:pump, pull:pull, sy:function(){ return SY; }, save:save, archiveRun:archiveRun, periodAgg:periodAgg, catSync:catSyncBling, siteLoad:siteLoad, imp:function(){ return IMP; }, lsfail:function(){ return LSFAIL; }, hw:function(){ return HW; }, dev:function(){ return DEV; }, histAdopt:histAdopt, hm:function(){ return HM; }, cat:function(){ return CAT; }};
   route();
   connect();
 })();
